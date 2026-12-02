@@ -174,19 +174,37 @@ function buildWavInfoChunk(meta) {
   return out;
 }
 
-function audioBufferToWav(buf, meta) {
-  const numCh = buf.numberOfChannels, sr = buf.sampleRate, len = buf.length * numCh * 2;
+// True when any sample of `buf` lies outside [-1, 1] — i.e. a 16-bit PCM WAV would clip it.
+function audioBufferExceedsFullScale(buf) {
+  if (!buf) return false;
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < d.length; i++) if (d[i] > 1 || d[i] < -1) return true;
+  }
+  return false;
+}
+
+// opts.float (v2.12.2): write 32-bit IEEE float (format tag 3) instead of 16-bit PCM.
+// Float keeps samples beyond ±1.0, which a track sum (Merge Tracks bounce) routinely has;
+// 16-bit must clamp them. Export keeps 16-bit (it goes through the limiter/normalize path).
+// Chromium decodeAudioData and the native engine (JUCE WavAudioFormat) both read float WAV.
+function audioBufferToWav(buf, meta, opts) {
+  const isFloat = !!(opts && opts.float);
+  const bytesPer = isFloat ? 4 : 2;
+  const numCh = buf.numberOfChannels, sr = buf.sampleRate, len = buf.length * numCh * bytesPer;
   const info = buildWavInfoChunk(meta);
   const infoLen = info ? info.length : 0;
   const ab = new ArrayBuffer(44 + len + infoLen); const dv = new DataView(ab);
   const wr = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
   wr(0, "RIFF"); dv.setUint32(4, 36 + len + infoLen, true); wr(8, "WAVE"); wr(12, "fmt ");
-  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, numCh, true);
-  dv.setUint32(24, sr, true); dv.setUint32(28, sr * numCh * 2, true); dv.setUint16(32, numCh * 2, true);
-  dv.setUint16(34, 16, true); wr(36, "data"); dv.setUint32(40, len, true);
+  dv.setUint32(16, 16, true); dv.setUint16(20, isFloat ? 3 : 1, true); dv.setUint16(22, numCh, true);
+  dv.setUint32(24, sr, true); dv.setUint32(28, sr * numCh * bytesPer, true); dv.setUint16(32, numCh * bytesPer, true);
+  dv.setUint16(34, bytesPer * 8, true); wr(36, "data"); dv.setUint32(40, len, true);
   let off = 44;
   const chs = []; for (let c = 0; c < numCh; c++) chs.push(buf.getChannelData(c));
-  for (let i = 0; i < buf.length; i++) for (let c = 0; c < numCh; c++) {
+  if (isFloat) {
+    for (let i = 0; i < buf.length; i++) for (let c = 0; c < numCh; c++) { dv.setFloat32(off, chs[c][i], true); off += 4; }
+  } else for (let i = 0; i < buf.length; i++) for (let c = 0; c < numCh; c++) {
     let s = Math.max(-1, Math.min(1, chs[c][i])); dv.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true); off += 2;
   }
   if (info) new Uint8Array(ab).set(info, 44 + len); // INFO chunk after data; duration unaffected

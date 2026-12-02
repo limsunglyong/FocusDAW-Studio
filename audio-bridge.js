@@ -2022,12 +2022,19 @@
   }
 
   // Convert AudioBuffer to WAV ArrayBuffer
+  // v2.12.2 — 32-bit float when any sample lies beyond ±1.0. A Merge bounce keeps its
+  // over-0 dBFS sum (float WAV on disk); once its clips are edited the native engine gets
+  // the baked buffer through HERE, and 16-bit would clip it all over again. Everything
+  // else stays 16-bit PCM exactly as before.
   function bufferToWav(buffer) {
-    const numOfChan = buffer.numberOfChannels,
-      length = buffer.length * numOfChan * 2 + 44,
+    const numOfChan = buffer.numberOfChannels;
+    const channels = [];
+    for (let c = 0; c < numOfChan; c++) channels.push(buffer.getChannelData(c));
+    const isFloat = channels.some((d) => { for (let k = 0; k < d.length; k++) if (d[k] > 1 || d[k] < -1) return true; return false; });
+    const bytesPer = isFloat ? 4 : 2;
+    const length = buffer.length * numOfChan * bytesPer + 44,
       bufferArr = new ArrayBuffer(length),
       view = new DataView(bufferArr),
-      channels = [],
       sampleRate = buffer.sampleRate;
     let i, sample, offset = 0, pos = 0;
 
@@ -2037,16 +2044,22 @@
     setUint32(0x45564157); // "WAVE"
     setUint32(0x20746d66); // "fmt " chunk
     setUint32(16);         // chunk length
-    setUint16(1);          // sample format (raw PCM)
+    setUint16(isFloat ? 3 : 1);            // sample format (3 = IEEE float, 1 = PCM)
     setUint16(numOfChan);
     setUint32(sampleRate);
-    setUint32(sampleRate * numOfChan * 2); // byte rate
-    setUint16(numOfChan * 2);              // block align
-    setUint16(16);                         // bits per sample
+    setUint32(sampleRate * numOfChan * bytesPer); // byte rate
+    setUint16(numOfChan * bytesPer);              // block align
+    setUint16(bytesPer * 8);                      // bits per sample
     setUint32(0x61746164); // "data" chunk
     setUint32(length - pos - 4); // chunk length
 
-    for (i = 0; i < numOfChan; i++) channels.push(buffer.getChannelData(i));
+    if (isFloat) {
+      while (pos < length) {
+        for (i = 0; i < numOfChan; i++) { view.setFloat32(pos, channels[i][offset], true); pos += 4; }
+        offset++;
+      }
+      return bufferArr;
+    }
 
     while (pos < length) {
       for (i = 0; i < numOfChan; i++) {

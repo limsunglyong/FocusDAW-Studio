@@ -254,16 +254,25 @@ function Waveform({ track, clips, pxPerSec, ampZoom, height, volume = 1, normali
         c2d.globalAlpha = loopRec ? .12 : track.recording ? .22 : .85; c2d.stroke(); c2d.globalAlpha = 1;
 
         // clipping indicator: peak × volume > 1.0 (ampZoom 무관, 신호 레벨만 판정)
-        if (volume > 1.0) {
+        // v2.12.2 — 게이트를 volume 만으로 두면 안 된다. Merge bounce(float WAV)는 볼륨 1.0
+        // 에서도 1.0 을 넘는다 — 그 구간이 0 dBFS 위라는 것을 보여 준다(소리는 잘리지 않았다).
+        //   표시는 **0 dBFS 선을 넘은 부분만** 칠한다. 예전처럼 열 전체를 칠하면 9개 스템을 합친
+        //   bounce 는 거의 통째로 빨개져 "망가졌다"로 읽힌다(v2.12.2 실측). 선 = ±1.0/volume 의 화면 위치.
+        if (volume * Math.max(1, Number(track.peakAmp) || 0) > 1.0) {
+          const fs = 1.0 / Math.max(1e-9, volume);           // 버퍼 단위의 0 dBFS
+          const yFsTop = mid - fs * mid * peakScale, yFsBot = mid + fs * mid * peakScale;
           c2d.fillStyle = "rgba(220,70,60,.70)";
           c2d.beginPath();
           for (let x = x0; x <= x1; x++) {
             const maxPk = colMax[x - x0];
             const minPk = colMin[x - x0];
-            if (maxPk * volume > 1.0 || Math.abs(minPk) * volume > 1.0) {
+            if (maxPk > fs) {
               const yTop = Math.max(0, mid - maxPk * mid * peakScale);
+              c2d.rect(x, yTop, 1, Math.max(1, yFsTop - yTop));
+            }
+            if (-minPk > fs) {
               const yBot = Math.min(height, mid - minPk * mid * peakScale);
-              c2d.rect(x, yTop, 1, Math.max(1, yBot - yTop));
+              c2d.rect(x, yFsBot, 1, Math.max(1, yBot - yFsBot));
             }
           }
           c2d.fill();

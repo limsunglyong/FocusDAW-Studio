@@ -1894,12 +1894,18 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
     setMergeTracksNotice(false);
     setLoading({ active: true, total: 100, done: 0, label: "Rendering bounce..." });
     try {
+      // v2.12.2 — render at the sources' own rate (상시 지침: read the rate from the data).
+      // A fixed 44100 resampled 48/96 kHz stems on the way in and again on every reopen
+      // (앱개발.md 샘플레이트 잠재 ②). Decoded buffers are at the device rate, so this is
+      // normally ctx.sampleRate; with mixed rates the highest wins (no downsampling).
+      const bounceRate = tracks.reduce((m, t) => Math.max(m, (t.buffer && t.buffer.sampleRate) || 0), 0) || undefined;
+      // mergeTracks forces the timeline-bounce rules itself (no master chain, no clipper,
+      // no leading-silence trim) — see its comment in audio-engine.js.
       const rendered = await DAW.mergeTracks(selectedIds, (p) => {
         setLoading({ active: true, total: 100, done: Math.round(Math.max(0, Math.min(1, p || 0)) * 100), label: "Rendering bounce..." });
       }, {
-        sampleRate: 44100,
+        sampleRate: bounceRate,
         channels: mergeTracksOptions.channels === "mono" ? 1 : 2,
-        normalize: true,
         respectMute: true,
         respectSolo: false,
         forceLocal: true,
@@ -1907,7 +1913,8 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
 
       let saved = null;
       if (window.electronAPI && window.electronAPI.saveBounceAudio && (projectPath || firstTrackPath)) {
-        const wavBlob = audioBufferToWav(rendered);
+        // 32-bit float: the sum is kept exactly, including everything over 0 dBFS.
+        const wavBlob = audioBufferToWav(rendered, null, { float: true });
         const wavBuffer = await wavBlob.arrayBuffer();
         saved = await window.electronAPI.saveBounceAudio(wavBuffer, projectPath || null, wavName, firstTrackPath || null);
       }
@@ -3169,7 +3176,10 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
       .map((t) => t.filePath || (t.sources && t.sources[0] && t.sources[0].filePath) || null)
       .find(Boolean) || null);
     DAW.persistConsolidatedSources(async (buffer, suggestedName) => {
-      const wavBuffer = await audioBufferToWav(buffer).arrayBuffer();
+      // v2.12.2 — a clip of a Merge bounce can hold samples beyond ±1.0. Write float only
+      // then; ordinary recordings stay 16-bit (pitch prints are many and large — v2.11.2).
+      const wavBuffer = await audioBufferToWav(buffer, null,
+        { float: audioBufferExceedsFullScale(buffer) }).arrayBuffer();
       return window.electronAPI.saveConsolidatedAudio(
         wavBuffer, projectPath || null, suggestedName, projectPath ? null : anchorPath);
     }).then((res) => {
@@ -4914,6 +4924,12 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
                 The bounce is rendered at the <strong style={{ color: "var(--cream-2)" }}>original BPM and key</strong> —
                 leaving Vari BPM / Vari Key on does not change the result, so it lines up with the source
                 tracks in length and pitch. (Tempo and key changes apply to playback and Export only.)
+              </div>
+              <div style={{ fontSize: 11.5, lineHeight: 1.5, color: "var(--muted)" }}>
+                The bounce is the <strong style={{ color: "var(--cream-2)" }}>plain sum</strong> of the
+                selected tracks, before Output FX — master effects are not baked in, since they still apply
+                on playback. It is saved as a 32-bit float WAV, so a sum louder than 0 dBFS is kept
+                intact, not clipped; the red tips on its waveform mark where it goes over.
               </div>
               <div style={{ borderTop: "1px solid var(--line)", paddingTop: 14, display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 2 }}>
                 <button className="btn" disabled={mergeTracksBusy} onClick={() => setMergeTracksNotice(false)}>Cancel</button>

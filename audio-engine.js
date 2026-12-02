@@ -2131,12 +2131,29 @@
     // into the bounce, so it would be a different length and pitch than the tracks it sits
     // beside — and would be stretched a SECOND time during playback. Rule: timeline audio is
     // always original; Vari BPM/Key belong to realtime playback and Export only.
+    //
+    // v2.12.2 — the same rule, applied to everything AFTER the track sum. A bounce replaces
+    // its sources and is then played through the master chain like any other track, so it
+    // must be the PRE-master sum, exactly:
+    //   • timelineBounce → renderMix skips master EQ / reverb / echo / ambience / saturation /
+    //     widener / exciter / fades. Baked in, they were applied a second time on playback —
+    //     and once more per level of a chained Merge (Merge of Merges).
+    //   • normalize:false → no soft clipper. Stems sum past 0 dBFS as a matter of course
+    //     (9 SUNO stems peaked at +7.2 dBFS); the clipper's curve ends at 0.976, so every
+    //     sample over 1.0 was cut flat. The caller writes the result as 32-bit float WAV,
+    //     which keeps those samples. Headroom is the master's job (Master Volume, native
+    //     Export limiter), not the bounce's.
+    //   • no leading-silence trim (renderMix's Export-only polish): it shifts the content
+    //     up to 50 ms EARLIER whenever the selected tracks open with silence, i.e. the
+    //     bounce would no longer line up with the tracks it replaces.
+    // All three are forced after ...options for the same reason as applyTempo/applyKey.
     async mergeTracks(trackIds, onProgress, options = {}) {
       const ids = Array.isArray(trackIds) ? trackIds.filter(Boolean) : [];
       if (ids.length < 2) throw new Error("Select at least two tracks to merge.");
       return this.renderMix(onProgress, {
         ...options,
         applyTempo: false, applyKey: false,   // not overridable by callers: see above
+        timelineBounce: true, normalize: false,
         trackIds: ids, forceLocal: true,
       });
     },
@@ -6277,7 +6294,7 @@
       const targetDuration = this.duration / renderRate;
       const hasRenderRange = options.range && Number.isFinite(options.range.start) && Number.isFinite(options.range.end) && options.range.end > options.range.start;
       const outputChannels = (options.channels === 1 || options.channels === "mono") ? 1 : 2;
-      const cacheable = !selectedTrackSet && !hasRenderRange && outputChannels === 2;
+      const cacheable = !selectedTrackSet && !hasRenderRange && outputChannels === 2 && options.timelineBounce !== true;
       const cacheKey = cacheable ? this._renderCacheSignature(sr, options.normalize, renderRate, preservePitch) : null;
       if (cacheable && this._renderCacheKey === cacheKey && this._renderCacheBuffer) {
         if (onProgress) onProgress(1);
@@ -6386,8 +6403,14 @@
         colorTail = excOut;
       }
 
-      const useLimiter = options.normalize !== false;
-      if (useLimiter) {
+      // timelineBounce (Merge Tracks, v2.12.2): the track sum goes straight out. The master
+      // nodes above are still built but left unconnected to the destination, so they are
+      // silent — this keeps the Export path below byte-for-byte as it was.
+      const timelineBounce = options.timelineBounce === true;
+      const useLimiter = !timelineBounce && options.normalize !== false;
+      if (timelineBounce) {
+        mBus.connect(off.destination);
+      } else if (useLimiter) {
         // WaveShaper soft-clipper: zero look-ahead latency (DynamicsCompressor added ~10ms delay)
         const clipper = off.createWaveShaper();
         const nc = 4096;
@@ -6505,7 +6528,8 @@
       let ts = 0;
       const c0 = rendered.getChannelData(0);
       const c1 = rendered.numberOfChannels > 1 ? rendered.getChannelData(1) : c0;
-      const maxTs = Math.floor(sr * 0.05); // max 50ms
+      // A timeline bounce must stay sample-aligned with its sources — never shift it.
+      const maxTs = timelineBounce ? 0 : Math.floor(sr * 0.05); // max 50ms
       while (ts < maxTs && ts < c0.length && Math.abs(c0[ts]) < 1e-4 && Math.abs(c1[ts]) < 1e-4) ts++;
       let result = rendered;
       if (ts > 0) {

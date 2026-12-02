@@ -1,0 +1,166 @@
+<!doctype html>
+<!-- ============================================================
+  merge-bounce-harness.html — Merge Tracks 바운스 회귀선 (v2.12.2)
+
+  지키는 것: **Merge 결과 = 선택 트랙의 마스터 앞 합, 샘플 그대로.**
+    ① 0 dBFS 를 넘는 합이 잘리지 않는다(소프트 클리퍼 없음)
+    ② 마스터 EQ·리버브·Saturation·페이드가 구워지지 않는다(재생 때 두 번 걸린다)
+    ③ 앞쪽 무음이 있어도 한 샘플도 당겨지지 않는다(선행 무음 트리밍 없음)
+    ④ 레이트는 소스 버퍼의 것 · Mono 는 (L+R)/2
+    ⑤ 32-bit float WAV 왕복이 값을 그대로 보존한다 · 16-bit 경로는 종전 그대로
+    ⑥ 브리지 temp WAV(bufferToWav) — 1.0 을 넘을 때만 float, 아니면 종전 16-bit 바이트 그대로
+    ⑦ Export(renderMix 기본값)는 **변경 전 엔진과 샘플 단위로 같다**
+
+  🔴 OfflineAudioContext 가 필요해 Node 가 아니라 **실제 Chromium** 에서 돈다.
+     npx serve -p 5174 .   →   http://localhost:5174/tools/merge-bounce-harness
+     (🔴 주소에 ".html" 을 붙이지 말 것 — serve 가 확장자 없는 주소로 리다이렉트하며 ?engine=old 를 버린다)
+     먼저 `npm run build:renderers`(ui-dialogs 는 build/ 쪽을 읽는다).
+     ⑦ 과 변이 시험은 변경 전 엔진 사본이 필요하다:
+       git show <변경 전 커밋>:audio-engine.js > build/_harness-old-audio-engine.js
+     ?engine=old  → 변경 전 엔진으로 ①~④를 돌린다 = 변이 시험. **FAIL 이 나와야 정상.**
+  결과는 화면과 window.__RESULT 에 남는다.
+============================================================ -->
+<html><head><meta charset="utf-8"><title>Merge bounce harness</title>
+<style>body{font:13px/1.5 Consolas,monospace;background:#111;color:#ddd;padding:12px}.p{color:#7c7}.f{color:#f66}</style>
+</head><body><pre id="out">running…</pre>
+<script src="../build/vendor/react.production.min.js"></script>
+<script src="../build/vendor/react-dom.production.min.js"></script>
+<script>
+const OLD = new URLSearchParams(location.search).get("engine") === "old";
+const lines = []; let pass = 0, fail = 0;
+function ok(cond, msg) { (cond ? pass++ : fail++); lines.push(`<span class="${cond ? "p" : "f"}">${cond ? "PASS" : "FAIL"}</span> ${msg}`); }
+function load(src) { return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("load " + src)); document.head.appendChild(s); }); }
+const maxAbs = (a) => { let m = 0; for (let i = 0; i < a.length; i++) { const v = Math.abs(a[i]); if (v > m) m = v; } return m; };
+function maxDiff(a, b, from = 0, to = Math.min(a.length, b.length)) { let m = 0; for (let i = from; i < to; i++) { const d = Math.abs(a[i] - b[i]); if (d > m) m = d; } return m; }
+const fmt = (x) => x.toExponential(2);
+
+async function main() {
+  await load("../version.js");
+  await load("../build/vendor/soundtouch.global.js").catch(() => {});
+  // Both engines live in one page: each is an IIFE that ends with `window.DAW = Engine`,
+  // so grab the old one before the new one overwrites the global. (The browser pane drops
+  // iframes, so a second page is not an option.)
+  let OLD_DAW = null;
+  try { await load("../build/_harness-old-audio-engine.js"); OLD_DAW = window.DAW; } catch (e) {}
+  if (OLD && !OLD_DAW) throw new Error("build/_harness-old-audio-engine.js 없음 — 헤더 주석 참조");
+  await load("../audio-engine.js");
+  const NEW_DAW = window.DAW;
+  await load("../build/ui-kit.js").catch(() => {});
+  await load("../build/ui-dialogs.js");
+  const DAW = OLD ? OLD_DAW : NEW_DAW;
+  // init() seeds the demo tracks. Build the same project in each engine.
+  function seed(E) { E.init(); E.clearTracks(); return bufs.map((b, k) => E.addBounceTrack("T" + k, b).id); }
+  function masterFx(E) { Object.assign(E.master, { reverb: 0.5, echo: 0.3, saturation: 0.5, widener: 0.4, exciter: 0.3,
+    fadeIn: 1.5, fadeOut: 1, bands: [6, 0, 0, -4, 0, 0, 3, 0, 0] }); }
+  const SR = 48000, DUR = 4;
+  // 시험 트랙 3개(스테레오): 1.0 초 무음 뒤 서로 다른 사인, 진폭 0.6 → 합의 피크 ≈ 1.8 (+5.1 dBFS)
+  const mk = (f, amp, pan) => {
+    const b = new AudioBuffer({ numberOfChannels: 2, length: SR * DUR, sampleRate: SR });
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); const g = c === 0 ? 1 - pan : 1 + pan;
+      for (let i = SR; i < d.length; i++) d[i] = amp * g * Math.sin(2 * Math.PI * f * i / SR); }
+    return b;
+  };
+  const bufs = [mk(110, 0.6, 0), mk(220, 0.6, 0.2), mk(330, 0.6, -0.2)];
+  // 기대값 = 단순 합
+  const exp = [0, 1].map((c) => { const o = new Float32Array(SR * DUR); bufs.forEach((b) => { const d = b.getChannelData(c); for (let i = 0; i < o.length; i++) o[i] += d[i]; }); return o; });
+  // 마스터 체인을 일부러 전부 켠다 — 바운스에는 하나도 들어가면 안 된다
+  const ids = seed(DAW); masterFx(DAW);
+
+  const tag = OLD ? "[old engine] " : "";
+  const r = await DAW.mergeTracks(ids, null, { sampleRate: SR, channels: 2, respectMute: true, respectSolo: false, forceLocal: true, normalize: true });
+  const L = r.getChannelData(0), R = r.getChannelData(1);
+  ok(r.sampleRate === SR && r.length === SR * DUR, `${tag}④ 레이트·길이 그대로 (${r.sampleRate} Hz, ${r.length})`);
+  ok(maxAbs(L) > 1.2 && Math.abs(maxAbs(L) - maxAbs(exp[0])) < 1e-5, `${tag}① 0 dBFS 위가 남는다 — 피크 ${maxAbs(L).toFixed(3)} (기대 ≈ ${maxAbs(exp[0]).toFixed(3)})`);
+  const dL = maxDiff(L, exp[0]), dR = maxDiff(R, exp[1]);
+  ok(dL < 1e-5 && dR < 1e-5, `${tag}①② 결과 = 단순 합 (최대 오차 L ${fmt(dL)} · R ${fmt(dR)}) — 마스터 FX·클리퍼 없음`);
+  let onset = 0; while (onset < L.length && Math.abs(L[onset]) < 1e-6) onset++;
+  ok(Math.abs(onset - SR) <= 1, `${tag}③ 시작점이 당겨지지 않는다 — 첫 소리 ${onset} (기대 ${SR})`);
+  // 앞 0.5 초는 무음이어야 한다(리버브 꼬리 · 페이드 · 트리밍 흔적 없음)
+  ok(maxAbs(L.subarray(0, SR - 1)) === 0, `${tag}③ 무음 구간이 무음 그대로`);
+  const m = await DAW.mergeTracks(ids, null, { sampleRate: SR, channels: 1 });
+  const md = m.getChannelData(0); let mErr = 0; for (let i = 0; i < md.length; i++) mErr = Math.max(mErr, Math.abs(md[i] - (exp[0][i] + exp[1][i]) / 2));
+  ok(m.numberOfChannels === 1 && mErr < 1e-5, `${tag}④ Mono = (L+R)/2 (오차 ${fmt(mErr)})`);
+
+  if (!OLD) {
+    // ⑤ float WAV 왕복
+    const wavF = await audioBufferToWav(r, null, { float: true }).arrayBuffer();
+    const dv = new DataView(wavF);
+    ok(dv.getUint16(20, true) === 3 && dv.getUint16(34, true) === 32 && dv.getUint32(24, true) === SR, "⑤ float WAV 헤더 (format 3 · 32 bit · 48000)");
+    const ac = new OfflineAudioContext(2, 1, SR);
+    const back = await ac.decodeAudioData(wavF.slice(0));
+    const dB = maxDiff(back.getChannelData(0), L);
+    ok(back.length === r.length && dB === 0, `⑤ float WAV 왕복 무손실 (최대 오차 ${dB}, 피크 ${maxAbs(back.getChannelData(0)).toFixed(3)})`);
+    // 16-bit 경로: 종전 공식 그대로(1.0 이하 버퍼)
+    const quiet = bufs[0];
+    const w16 = await audioBufferToWav(quiet).arrayBuffer(); const d16 = new DataView(w16);
+    let same = d16.getUint16(20, true) === 1 && d16.getUint16(34, true) === 16 && w16.byteLength === 44 + quiet.length * 4;
+    const q0 = quiet.getChannelData(0), q1 = quiet.getChannelData(1);
+    for (let i = 0; same && i < quiet.length; i += 97) {
+      const e0 = q0[i] < 0 ? q0[i] * 0x8000 : q0[i] * 0x7fff, e1 = q1[i] < 0 ? q1[i] * 0x8000 : q1[i] * 0x7fff;
+      same = d16.getInt16(44 + i * 4, true) === Math.trunc(e0) && d16.getInt16(46 + i * 4, true) === Math.trunc(e1);
+    }
+    ok(same, "⑤ 16-bit 경로(옵션 없음)는 종전 그대로");
+    ok(audioBufferExceedsFullScale(r) && !audioBufferExceedsFullScale(quiet), "⑤ audioBufferExceedsFullScale 판정");
+
+    // ⑥ 브리지 bufferToWav — 소스에서 함수를 떼어 실제 코드로 돈다
+    const bsrc = await (await fetch("../audio-bridge.js")).text();
+    const a = bsrc.indexOf("  function bufferToWav(buffer) {"), z = bsrc.indexOf("  // Periodic tick loop", a);
+    const bufferToWav = new Function(bsrc.slice(a, z) + "\nreturn bufferToWav;")();
+    const bw = bufferToWav(r), bdv = new DataView(bw);
+    const bback = await ac.decodeAudioData(bw.slice(0));
+    ok(bdv.getUint16(20, true) === 3 && maxDiff(bback.getChannelData(1), R) === 0, "⑥ 브리지 temp WAV — 1.0 을 넘으면 float, 무손실");
+    const oldSrc = await (await fetch("../build/_harness-old-bridge.js").then((x) => x.ok ? x : null).catch(() => null) || { text: async () => "" }).text();
+    if (oldSrc) {
+      const oa = oldSrc.indexOf("  function bufferToWav(buffer) {"), oz = oldSrc.indexOf("  // Periodic tick loop", oa);
+      const oldBtw = new Function(oldSrc.slice(oa, oz) + "\nreturn bufferToWav;")();
+      const x = new Uint8Array(bufferToWav(quiet)), y = new Uint8Array(oldBtw(quiet));
+      let eq = x.length === y.length; for (let i = 0; eq && i < x.length; i++) eq = x[i] === y[i];
+      ok(eq, "⑥ 브리지 temp WAV — 1.0 이하는 변경 전과 바이트 단위로 같다");
+    } else lines.push("SKIP ⑥ 바이트 비교 — build/_harness-old-bridge.js 없음");
+
+    // ⑦ Export 무회귀: 같은 프로젝트를 변경 전 엔진으로 렌더해 샘플 단위 비교.
+    // 리버브 IR 은 Math.random 잡음이라 렌더마다 같은 씨앗을 준다.
+    // 🔴 ConvolverNode 는 긴 IR 의 꼬리를 백그라운드 스레드로 처리해 **같은 엔진·같은 씨앗으로도
+    //    렌더마다 ~1.7e-4 씩 다르다**(실측). 그래서 ⑦a 는 컨볼버에 입력이 0 인 설정(리버브·에코·
+    //    앰비언스 끔, EQ·Saturation·Widener·Exciter·페이드는 켬)으로 **정확히** 비교하고,
+    //    ⑦b(리버브 켬)는 변경 전과의 차이가 **엔진 자신의 반복 차이**를 넘지 않는지 본다.
+    //    렌더 캐시가 두 번째 호출에 같은 버퍼를 돌려주므로 매번 비운다.
+    const realRandom = Math.random;
+    const exportOf = async (E, o) => { E._renderCacheKey = null; E._renderCacheBuffer = null;
+      let s = 12345; Math.random = () => ((s = (s * 1103515245 + 12345) >>> 0) / 4294967296);
+      const b = await E.renderMix(null, o); Math.random = realRandom; return b; };
+    const ex = await exportOf(DAW, { sampleRate: SR, normalize: true });
+    ok(maxAbs(ex.getChannelData(0)) <= 0.98, `⑦ Export 는 여전히 리미터를 탄다 (피크 ${maxAbs(ex.getChannelData(0)).toFixed(3)})`);
+    //    🔴 실측: 리버브를 끈 설정도 **직전에 컨볼버 렌더가 있었으면** 렌더마다 ~1e-4 흔들린다
+    //    (단독으로 돌리면 0). 그래서 "정확히 0" 은 판정 기준이 될 수 없다 — 각 엔진을 세 번씩
+    //    렌더해 **자기 반복 차이**를 잡음 바닥으로 두고, 교차 차이가 그 수준인지 본다.
+    //    진짜 회귀(리미터 누락 · 마스터 FX 누락)는 0.1 단위로 벌어지므로 이 바닥에 숨지 못한다.
+    if (OLD_DAW) {
+      seed(OLD_DAW);
+      const ch = (b) => [0, b.numberOfChannels - 1].map((c) => b.getChannelData(c));
+      const dist = (a, b) => Math.max(...ch(a).map((d, c) => maxDiff(d, ch(b)[c])));
+      const cases = [
+        ["리버브·에코 켬 · 48k Stereo · Normalize 켬", (E) => masterFx(E), { sampleRate: SR, normalize: true }],
+        ["드라이 · 44.1k Mono · Normalize 끔", (E) => { masterFx(E); Object.assign(E.master, { reverb: 0, echo: 0 }); }, { sampleRate: 44100, channels: 1, normalize: false }],
+      ];
+      for (const [name, setup, o] of cases) {
+        setup(DAW); setup(OLD_DAW);
+        const n = [], p = [];
+        for (let k = 0; k < 3; k++) { n.push(await exportOf(DAW, o)); p.push(await exportOf(OLD_DAW, o)); }
+        let self = 0, cross = Infinity;
+        for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+          if (i < j) self = Math.max(self, dist(n[i], n[j]), dist(p[i], p[j]));
+          cross = Math.min(cross, dist(n[i], p[j]));
+        }
+        ok(n[0].length === p[0].length && cross <= Math.max(self * 1.5, 1e-6),
+          `⑦ Export(${name}) — 변경 전과의 최소 차이 ${fmt(cross)} ≤ 엔진 자기 반복 차이 ${fmt(self)}`);
+      }
+    } else lines.push("SKIP ⑦ 변경 전 비교 — build/_harness-old-audio-engine.js 없음");
+  }
+
+  lines.push(`\n${pass} PASS · ${fail} FAIL${OLD ? "  (변경 전 엔진 — FAIL 이 나와야 정상)" : ""}`);
+  document.getElementById("out").innerHTML = lines.join("\n");
+  window.__RESULT = { pass, fail, lines: lines.map((s) => s.replace(/<[^>]+>/g, "")) };
+}
+main().catch((e) => { document.getElementById("out").textContent = "ERROR " + e.stack; window.__RESULT = { error: String(e.stack) }; });
+</script></body></html>
