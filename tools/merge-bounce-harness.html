@@ -141,7 +141,10 @@ async function main() {
       const dist = (a, b) => Math.max(...ch(a).map((d, c) => maxDiff(d, ch(b)[c])));
       const cases = [
         ["리버브·에코 켬 · 48k Stereo · Normalize 켬", (E) => masterFx(E), { sampleRate: SR, normalize: true }],
-        ["드라이 · 44.1k Mono · Normalize 끔", (E) => { masterFx(E); Object.assign(E.master, { reverb: 0, echo: 0 }); }, { sampleRate: 44100, channels: 1, normalize: false }],
+        // v2.13.0 — 소스(48k)와 다른 레이트로 렌더하면 이제 sinc 리샘플러가 돈다(예전: 브라우저 선형 보간).
+        //   해석해 대비 오차 2.0e-4 → 1.9e-5 로 **의도적으로** 달라졌으므로, 변경 전과의 비교는 같은 레이트로 한다.
+        //   레이트 변환 정확도 자체는 tools/sample-rate-harness.html ③ 이 지킨다.
+        ["드라이 · 48k Mono · Normalize 끔", (E) => { masterFx(E); Object.assign(E.master, { reverb: 0, echo: 0 }); }, { sampleRate: 48000, channels: 1, normalize: false }],
       ];
       for (const [name, setup, o] of cases) {
         setup(DAW); setup(OLD_DAW);

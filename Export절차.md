@@ -73,7 +73,7 @@ v1.9.22 기준, **데스크톱 환경에서는 네이티브 C++ 엔진(JUCE) Exp
    - 데스크톱(Electron): `electronAPI.readAudioFile(path)` 로 원본 바이트를 읽음.
    - 브라우저: `<input type=file>` 의 `File.arrayBuffer()`.
 2. **디코드 및 트랙 로드**:
-   - **Web Audio (브라우저/폴백)**: `ctx.decodeAudioData()` 로 압축 오디오를 PCM 샘플 버퍼로 변환하여 트랙 생성.
+   - **Web Audio (파형 · 클립 편집 · Merge 용 — 데스크톱에서도 항상 거친다)**: 무압축 **WAV · AIFF 는 자체 PCM 리더**(`decodePcmFile`, v2.13.1 — JUCE·ffmpeg 와 같은 대칭 ÷2^(n−1), Chromium 은 AIFF 를 못 읽는다), 압축 포맷은 `decodeAudioData()`. 어느 쪽이든 **파일의 샘플레이트 그대로**(v2.13.0).
    - **네이티브 엔진 (데스크톱)**:
      - MP3, M4A, OGG, FLAC 등 **압축 포맷**은 JUCE 내장 리더의 길이 부정확 문제를 방지하기 위해, **번들 ffmpeg를 사용하여 전체 PCM으로 완벽히 사전 디코딩**한 뒤 임시 WAV 파일을 경유하여 `juce::MemoryAudioSource`로 엔진에 로드합니다 (샘플 단위 정확 seek 및 오토메이션 싱크 보장). 디코딩 완료 후 임시 WAV는 즉시 삭제됩니다.
      - WAV, AIFF 등 **무압축 포맷**은 엔진이 직접 읽어 들입니다.

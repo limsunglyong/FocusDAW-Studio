@@ -182,7 +182,13 @@ function Waveform({ track, clips, pxPerSec, ampZoom, height, volume = 1, normali
       // fainter than a plain/punch recording's dim. Keyed on _recordLoop, which is set only for
       // the two loop modes (single punch / normal recording keep the regular recording dim).
       const loopRec = !!(track.recording && track._recordLoop && track._recordLoop.end > track._recordLoop.start);
-      let peakScale = volume * 0.92 * ampZoom;
+      // v2.12.3 — 데이터 자체가 0 dBFS 를 넘는 트랙(Merge bounce = float WAV, 피크 2.3 실측)은
+      //   그 피크가 레인에 들어오게 줄여 그린다. 안 그러면 1.0 넘는 부분이 캔버스 밖으로 나가
+      //   가장자리에서 평평하게 잘린 것처럼 보인다(T-2.12.2-1 2차 — 파일은 멀쩡했다).
+      //   기준은 **파일 피크(peakAmp)만** — volume 은 그대로 곱해 볼륨 노브의 크기 피드백을 지킨다.
+      //   peakAmp ≤ 1 인 보통 트랙은 종전과 1 픽셀도 다르지 않다.
+      const dataFit = Math.max(1, Number(track.peakAmp) || 0);
+      let peakScale = volume * 0.92 * ampZoom / dataFit;
       if (normalizeToPeak) {
         let maxPeak = Number.isFinite(track.peakAmp) ? track.peakAmp : 0;
         if (maxPeak <= 0) {
@@ -276,6 +282,15 @@ function Waveform({ track, clips, pxPerSec, ampZoom, height, volume = 1, normali
             }
           }
           c2d.fill();
+          // 0 dBFS 기준선(점선) — 줄여 그린 트랙에서 "어디부터가 0 dBFS 위인가"를 보여 준다.
+          if (yFsTop > 0.5 && yFsBot < height - 0.5) {
+            c2d.save();
+            c2d.strokeStyle = "rgba(220,70,60,.55)"; c2d.lineWidth = 1; c2d.setLineDash([3, 3]);
+            c2d.beginPath();
+            c2d.moveTo(x0, Math.round(yFsTop) + 0.5); c2d.lineTo(x1 + 1, Math.round(yFsTop) + 0.5);
+            c2d.moveTo(x0, Math.round(yFsBot) + 0.5); c2d.lineTo(x1 + 1, Math.round(yFsBot) + 0.5);
+            c2d.stroke(); c2d.restore();
+          }
         }
 
         // clip boundary lines

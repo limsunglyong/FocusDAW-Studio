@@ -4929,7 +4929,8 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
                 The bounce is the <strong style={{ color: "var(--cream-2)" }}>plain sum</strong> of the
                 selected tracks, before Output FX — master effects are not baked in, since they still apply
                 on playback. It is saved as a 32-bit float WAV, so a sum louder than 0 dBFS is kept
-                intact, not clipped; the red tips on its waveform mark where it goes over.
+                intact, not clipped. Its waveform is drawn scaled to fit the lane, with dashed red lines at
+                0 dBFS and red tips where it goes over.
               </div>
               <div style={{ borderTop: "1px solid var(--line)", paddingTop: 14, display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 2 }}>
                 <button className="btn" disabled={mergeTracksBusy} onClick={() => setMergeTracksNotice(false)}>Cancel</button>

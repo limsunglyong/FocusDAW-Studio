@@ -366,6 +366,225 @@
     return m;
   }
 
+  // ---------- sample-rate handling (v2.13.0) ------------------
+  // 원칙: **원본 트랙은 파일의 레이트 그대로** 메모리에 둔다(디코드 때 장치 레이트로 바꾸지 않는다).
+  //   재생은 네이티브(JUCE TrackAudioSource)·웹(AudioBufferSourceNode) 모두 실시간으로 장치에 맞추고,
+  //   Export 는 네이티브가 원본 파일에서 한 번만 변환한다. Merge 는 소스 중 가장 높은 레이트로 렌더.
+  //   클립을 굽거나 이어붙여 만드는 버퍼는 레이트가 섞이면 장치 레이트로 맞춘다(사용자 결정 2026-12-03).
+
+  // 파일 헤더에서 샘플레이트를 읽는다. 모르는 포맷(m4a/aac 등)·손상 → null(호출부가 장치 레이트로 디코드).
+  function sniffSampleRate(arrayBuffer) {
+    try {
+      const b = new Uint8Array(arrayBuffer);
+      const n = b.length;
+      const ascii = (o, len) => { let s = ""; for (let i = 0; i < len && o + i < n; i++) s += String.fromCharCode(b[o + i]); return s; };
+      const u32le = (o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+      const u32be = (o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+      const sane = (r) => (Number.isFinite(r) && r >= 3000 && r <= 768000 ? Math.round(r) : null);
+      // WAV / RF64 / W64-less: chunks after "WAVE"
+      if ((ascii(0, 4) === "RIFF" || ascii(0, 4) === "RF64") && ascii(8, 4) === "WAVE") {
+        let o = 12;
+        while (o + 8 <= n) {
+          const id = ascii(o, 4), sz = u32le(o + 4);
+          if (id === "fmt ") return sane(u32le(o + 12));
+          o += 8 + sz + (sz & 1);
+        }
+        return null;
+      }
+      // AIFF / AIFC: COMM chunk, rate = 80-bit IEEE extended (big-endian)
+      if (ascii(0, 4) === "FORM" && (ascii(8, 4) === "AIFF" || ascii(8, 4) === "AIFC")) {
+        let o = 12;
+        while (o + 8 <= n) {
+          const id = ascii(o, 4), sz = u32be(o + 4);
+          if (id === "COMM") {
+            const e = o + 16;                       // channels(2) frames(4) bits(2) → rate
+            const exp = ((b[e] & 0x7f) << 8) | b[e + 1];
+            const hi = u32be(e + 2), lo = u32be(e + 6);
+            return sane((hi * 2 ** 32 + lo) * 2 ** (exp - 16383 - 63));
+          }
+          o += 8 + sz + (sz & 1);
+        }
+        return null;
+      }
+      // FLAC: STREAMINFO is always the first metadata block; 20-bit rate at byte 18
+      if (ascii(0, 4) === "fLaC") return sane((b[18] << 12) | (b[19] << 4) | (b[20] >> 4));
+      // Ogg: Vorbis identification header, or Opus (always decodes at 48 kHz)
+      if (ascii(0, 4) === "OggS") {
+        for (let o = 0; o + 16 < Math.min(n, 4096); o++) {
+          if (b[o] === 1 && ascii(o + 1, 6) === "vorbis") return sane(u32le(o + 12));
+          if (b[o] === 0x4f && ascii(o, 8) === "OpusHead") return 48000;
+        }
+        return null;
+      }
+      // MP4 / M4A: the audio track's mdhd timescale is its sample rate (the mp4a entry's
+      // 16.16 field overflows past 65535 Hz, so not that). moov may sit at the end — scan all.
+      if (ascii(4, 4) === "ftyp") {
+        for (let p = 8; p + 32 < n; p++) {
+          if (b[p] === 0x6d && ascii(p, 4) === "mdhd") {
+            const ver = b[p + 4];
+            const r = sane(u32be(p + (ver === 1 ? 24 : 16)));
+            // a video track's mdhd comes first in some files — keep looking for a plausible rate
+            if (r && [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000, 176400, 192000].includes(r)) return r;
+          }
+        }
+        return null;
+      }
+      // MP3: skip ID3v2, find the first plausible frame header (confirmed by the next one)
+      let o = 0;
+      if (ascii(0, 3) === "ID3" && n > 10) {
+        o = 10 + (((b[6] & 0x7f) << 21) | ((b[7] & 0x7f) << 14) | ((b[8] & 0x7f) << 7) | (b[9] & 0x7f)) + ((b[5] & 0x10) ? 10 : 0);
+      }
+      const BR1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];   // MPEG1 L3
+      const BR2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];      // MPEG2/2.5 L3
+      const frameAt = (p) => {
+        if (p + 4 > n || b[p] !== 0xff || (b[p + 1] & 0xe0) !== 0xe0) return null;
+        const ver = (b[p + 1] >> 3) & 3, layer = (b[p + 1] >> 1) & 3;
+        const bri = (b[p + 2] >> 4) & 15, sri = (b[p + 2] >> 2) & 3, pad = (b[p + 2] >> 1) & 1;
+        if (ver === 1 || layer !== 1 || bri === 0 || bri === 15 || sri === 3) return null;   // Layer III only
+        const base = [44100, 48000, 32000][sri];
+        const rate = ver === 3 ? base : ver === 2 ? base / 2 : base / 4;
+        const kbps = (ver === 3 ? BR1 : BR2)[bri];
+        const len = Math.floor((ver === 3 ? 144000 : 72000) * kbps / rate) + pad;
+        return { rate, len };
+      };
+      for (const end = Math.min(n - 4, o + 65536); o < end; o++) {
+        const f = frameAt(o);
+        if (f && f.len > 4) { const g = frameAt(o + f.len); if (g && g.rate === f.rate) return sane(f.rate); }
+      }
+      return null;
+    } catch (e) { return null; }
+  }
+
+  // AudioBuffer → 다른 레이트의 AudioBuffer (동기). Kaiser 창 sinc 보간(영교차 16개, β 8.6) —
+  // 브라우저 AudioBufferSourceNode 의 선형 보간보다 훨씬 깨끗하다. 같은 레이트면 그대로 돌려준다.
+  //   cache=true 는 같은 raw 를 같은 레이트로 다시 요청할 때(굽기는 편집마다 다시 돈다) 재사용.
+  const _rateCache = new WeakMap();
+  function conformRate(buffer, targetRate, cache) {
+    if (!buffer || !targetRate || buffer.sampleRate === targetRate) return buffer;
+    if (cache) {
+      const m = _rateCache.get(buffer);
+      if (m && m.has(targetRate)) return m.get(targetRate);
+    }
+    const inRate = buffer.sampleRate, ratio = targetRate / inRate;
+    const inLen = buffer.length, outLen = Math.max(1, Math.round(inLen * ratio));
+    const chN = buffer.numberOfChannels;
+    const fc = Math.min(1, ratio) * 0.97;            // cutoff, relative to the INPUT Nyquist
+    const ZC = 16, W = ZC / fc;                       // half-width in input samples
+    const RES = 256, tLen = Math.ceil(W * RES) + 2;
+    const i0 = (x) => { let s = 1, t = 1; for (let k = 1; k < 30; k++) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; } return s; };
+    const beta = 8.6, ib = i0(beta);
+    const table = new Float32Array(tLen);
+    for (let i = 0; i < tLen; i++) {
+      const d = i / RES;
+      if (d >= W) { table[i] = 0; continue; }
+      const x = Math.PI * fc * d;
+      const sinc = d === 0 ? 1 : Math.sin(x) / x;
+      const r = d / W;
+      table[i] = fc * sinc * i0(beta * Math.sqrt(Math.max(0, 1 - r * r))) / ib;
+    }
+    const out = (ctx || new OfflineAudioContext(1, 1, targetRate)).createBuffer(chN, outLen, targetRate);
+    const ins = [], outs = [];
+    for (let c = 0; c < chN; c++) { ins.push(buffer.getChannelData(c)); outs.push(out.getChannelData(c)); }
+    const span = Math.ceil(W);
+    const wts = new Float32Array(2 * span + 2);
+    for (let j = 0; j < outLen; j++) {
+      const t = j / ratio, base = Math.floor(t);
+      const k0 = Math.max(0, base - span + 1), k1 = Math.min(inLen - 1, base + span);
+      for (let k = k0; k <= k1; k++) {
+        const p = Math.abs(t - k) * RES, ip = p | 0;
+        wts[k - k0] = ip + 1 < tLen ? table[ip] + (table[ip + 1] - table[ip]) * (p - ip) : 0;
+      }
+      for (let c = 0; c < chN; c++) {
+        const x = ins[c]; let s = 0;
+        for (let k = k0; k <= k1; k++) s += x[k] * wts[k - k0];
+        outs[c][j] = s;
+      }
+    }
+    if (cache) {
+      let m = _rateCache.get(buffer);
+      if (!m) { m = new Map(); _rateCache.set(buffer, m); }
+      m.set(targetRate, out);
+    }
+    return out;
+  }
+
+  // 무압축 WAV / AIFF 를 직접 읽어 AudioBuffer 로 (v2.13.1). 지원 밖(ADPCM · µ-law 등) → null →
+  // 호출부가 Chromium decodeAudioData 로 넘긴다.
+  //   왜 직접 읽나: ① Chromium 은 AIFF 를 아예 디코드하지 못한다("Unable to decode audio data").
+  //   ② Chromium 은 정수 PCM 을 비대칭으로 바꾼다 — 양수 ÷(2^(n-1)−1), 음수 ÷2^(n-1)(16-bit 실측:
+  //      16384 → 0.5000153). 네이티브 엔진(JUCE AudioData)·ffmpeg 는 대칭 ÷2^(n-1) 이라, 같은 파일이
+  //      웹(Merge · 편집 결과)과 네이티브(재생 · Export)에서 1~2 LSB 달랐다(T-2.13.0-1 널 −104 dBFS).
+  //   ③ 파일 레이트 그대로(리샘플 없음).
+  function decodePcmFile(arrayBuffer) {
+    try {
+      const b = new Uint8Array(arrayBuffer), n = b.length, dv = new DataView(arrayBuffer);
+      const ascii = (o, len) => { let s = ""; for (let i = 0; i < len && o + i < n; i++) s += String.fromCharCode(b[o + i]); return s; };
+      let fmt = null, dataOff = -1, dataLen = 0;
+      const isWav = (ascii(0, 4) === "RIFF" || ascii(0, 4) === "RF64") && ascii(8, 4) === "WAVE";
+      const isAiff = ascii(0, 4) === "FORM" && (ascii(8, 4) === "AIFF" || ascii(8, 4) === "AIFC");
+      if (!isWav && !isAiff) return null;
+      let o = 12;
+      while (o + 8 <= n) {
+        const id = ascii(o, 4);
+        let sz = isWav ? dv.getUint32(o + 4, true) : dv.getUint32(o + 4, false);
+        const body = o + 8;
+        if (isWav && id === "fmt ") {
+          let tag = dv.getUint16(body, true);
+          if (tag === 0xfffe && sz >= 40) tag = dv.getUint16(body + 24, true);   // EXTENSIBLE → sub-format
+          fmt = { tag, ch: dv.getUint16(body + 2, true), rate: dv.getUint32(body + 4, true),
+                  bits: dv.getUint16(body + 14, true), little: true };
+        } else if (isAiff && id === "COMM") {
+          const ch = dv.getUint16(body, false), bits = dv.getUint16(body + 6, false);
+          const e = body + 8, exp = ((b[e] & 0x7f) << 8) | b[e + 1];
+          const rate = (dv.getUint32(e + 2, false) * 2 ** 32 + dv.getUint32(e + 6, false)) * 2 ** (exp - 16383 - 63);
+          const comp = ascii(8, 4) === "AIFC" && sz >= 22 ? ascii(body + 18, 4) : "NONE";
+          // NONE/twos = big-endian int, sowt = little-endian int, fl32/fl64 = float (BE)
+          const map = { NONE: [1, false], twos: [1, false], sowt: [1, true], fl32: [3, false], FL32: [3, false], fl64: [3, false], FL64: [3, false] };
+          if (!map[comp]) return null;
+          fmt = { tag: map[comp][0], ch, rate: Math.round(rate), bits, little: map[comp][1] };
+        } else if ((isWav && id === "data") || (isAiff && id === "SSND")) {
+          const skip = isAiff ? 8 + dv.getUint32(body, false) : 0;            // SSND: offset + blockSize
+          dataOff = body + skip;
+          // 0 / 0xFFFFFFFF (streamed · RF64) or a size past EOF → whatever the file actually holds
+          dataLen = (sz === 0 || sz === 0xffffffff || body + sz > n) ? n - dataOff : sz - skip;
+          if (fmt) break;
+          if (sz === 0 || sz === 0xffffffff) break;
+        }
+        if (sz === 0xffffffff) break;
+        o = body + sz + (sz & 1);
+      }
+      if (!fmt || dataOff < 0 || !fmt.ch || fmt.ch > 32) return null;
+      const { tag, ch, rate, bits, little } = fmt;
+      if (!(rate >= 3000 && rate <= 768000)) return null;
+      const intOk = tag === 1 && (bits === 8 || bits === 16 || bits === 24 || bits === 32);
+      const fltOk = tag === 3 && (bits === 32 || bits === 64);
+      if (!intOk && !fltOk) return null;
+      const bps = bits / 8, frame = bps * ch, frames = Math.floor(Math.max(0, dataLen) / frame);
+      if (frames < 1) return null;
+      const out = (ctx || new OfflineAudioContext(1, 1, rate)).createBuffer(ch, frames, rate);
+      const chans = []; for (let c = 0; c < ch; c++) chans.push(out.getChannelData(c));
+      let p = dataOff;
+      if (fltOk) {
+        for (let i = 0; i < frames; i++) for (let c = 0; c < ch; c++, p += bps)
+          chans[c][i] = bits === 32 ? dv.getFloat32(p, little) : dv.getFloat64(p, little);
+      } else if (bits === 8) {
+        // WAV 8-bit is unsigned (128 = 0); AIFF 8-bit is signed
+        for (let i = 0; i < frames; i++) for (let c = 0; c < ch; c++, p++)
+          chans[c][i] = (isWav ? b[p] - 128 : (b[p] << 24 >> 24)) / 128;
+      } else if (bits === 16) {
+        for (let i = 0; i < frames; i++) for (let c = 0; c < ch; c++, p += 2) chans[c][i] = dv.getInt16(p, little) / 32768;
+      } else if (bits === 24) {
+        for (let i = 0; i < frames; i++) for (let c = 0; c < ch; c++, p += 3) {
+          const v = little ? (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16)) : (b[p + 2] | (b[p + 1] << 8) | (b[p] << 16));
+          chans[c][i] = ((v << 8) >> 8) / 8388608;
+        }
+      } else {
+        for (let i = 0; i < frames; i++) for (let c = 0; c < ch; c++, p += 4) chans[c][i] = dv.getInt32(p, little) / 2147483648;
+      }
+      return out;
+    } catch (e) { return null; }
+  }
+
   // Pre-compute 3 resolution levels: coarse(512), medium(2048), fine(duration-based).
   // choosePeaks() in ui-tracks.jsx selects the level that best matches the current zoom.
   function computePeakLevels(buffer) {
@@ -420,6 +639,9 @@
     tunnel:  { decay: 2.6,   shape: 1.4, preDelay: 30, wet: 0.45, damp: 4000,  width: 0.7, echo: 0.24, size: 0.60 },
   };
   const Engine = {
+    // v2.13.0 — 하네스용 노출(tools/sample-rate-harness.html). 앱 코드는 쓰지 않는다.
+    _srSniff: sniffSampleRate,
+    _srConform: conformRate,
     ctx: null,
     duration: DURATION,
     EQ_FREQS,
@@ -1870,7 +2092,24 @@
       if (cacheKey && this._decodedCache.has(cacheKey)) {
         return this._decodedCache.get(cacheKey);
       }
-      const buffer = await ctx.decodeAudioData(arrayBuffer);
+      // v2.13.0 — decode at the FILE's rate, not the device rate. ctx.decodeAudioData always
+      // resamples to ctx.sampleRate (48 kHz stems became 44.1 kHz buffers, and every Merge /
+      // edit built on them inherited the conversion). An OfflineAudioContext at the file's
+      // rate decodes without resampling. Unknown header → the old path (device rate).
+      // v2.13.1 — uncompressed WAV / AIFF: our own reader (exact JUCE/ffmpeg scaling, and AIFF,
+      // which Chromium cannot decode at all). Compressed formats fall through to Chromium.
+      let buffer = decodePcmFile(arrayBuffer);
+      const fileRate = buffer ? buffer.sampleRate : sniffSampleRate(arrayBuffer);
+      if (!buffer && fileRate && fileRate !== ctx.sampleRate) {
+        try {
+          // decodeAudioData detaches its input — keep the original for the fallback below.
+          buffer = await new OfflineAudioContext(1, 1, fileRate).decodeAudioData(arrayBuffer.slice(0));
+        } catch (e) {
+          console.warn("[decode] native-rate decode failed — falling back to device rate", { fileRate, err: String(e && e.message || e) });
+          buffer = null;
+        }
+      }
+      if (!buffer) buffer = await ctx.decodeAudioData(arrayBuffer);
       return this._rememberDecodedAudio(cacheKey, buffer) || { buffer, peaks: computePeakLevels(buffer) };
     },
 
@@ -3339,9 +3578,13 @@
     _renderClipsToSource(track, clips, gaps = null) {
       if (!ctx || !clips || clips.length < 2) return null;
       this._captureRawBuffers(track);
-      const raws = clips.map(c => this._rawBufferForSource(track, c.sourceId));
-      if (raws.some(r => !r)) return null;
-      const sr = raws[0].sampleRate;
+      const rawsIn = clips.map(c => this._rawBufferForSource(track, c.sourceId));
+      if (rawsIn.some(r => !r)) return null;
+      // v2.13.0 — one rate → keep it; mixed rates (a 48 kHz clip copied next to a 44.1 kHz
+      // recording) → conform all to the device rate. Copying samples across rates as-is
+      // would play the foreign clip at the wrong speed and pitch.
+      const sr = rawsIn.every(r => r.sampleRate === rawsIn[0].sampleRate) ? rawsIn[0].sampleRate : ctx.sampleRate;
+      const raws = rawsIn.map(r => conformRate(r, sr, true));
       const ch = raws.reduce((m, r) => Math.max(m, r.numberOfChannels), 1);
       const gapN = clips.slice(0, -1).map((c, i) => {
         const g = gaps && gaps[i] != null
@@ -5044,11 +5287,17 @@
       let sr = ctx.sampleRate, chCount = 2;
       const anyRaw = this._rawBufferForSource(track, clips[0] && clips[0].sourceId);
       if (anyRaw) { sr = anyRaw.sampleRate; chCount = anyRaw.numberOfChannels; }
+      // v2.13.0 — sources keep their file rate now, so one track can hold clips of different
+      // rates. All one rate → bake at it (no conversion). Mixed → bake at the device rate and
+      // conform the others (cached: the bake reruns on every edit).
+      const clipRates = new Set();
+      for (const c of clips) { const r = this._rawBufferForSource(track, c.sourceId); if (r) clipRates.add(r.sampleRate); }
+      if (clipRates.size > 1) sr = ctx.sampleRate;
       const length = Math.max(1, Math.ceil(layoutEnd * sr));
       const out = ctx.createBuffer(chCount, length, sr);
       const descs = [];
       for (const c of clips) {
-        const raw = this._rawBufferForSource(track, c.sourceId);
+        const raw = conformRate(this._rawBufferForSource(track, c.sourceId), sr, true);
         if (!raw) {
           // A source still flagged needsAudio is EXPECTED to be missing here: on reopen the
           // primary reconnect re-bakes before the extra Takes are hydrated (hydrateSource
@@ -6447,12 +6696,17 @@
         if (!t || !t.buffer || t.needsAudio) return;
         const p = t.params;
         const audible = options.respectMute === false ? 1 : (p.mute ? 0 : (anySolo && !p.solo ? 0 : 1));
-        let srcBuffer = t.buffer;
+        // v2.13.0 — tracks keep their file rate. A track at another rate than the render
+        // (Merge of 48 kHz + 96 kHz stems renders at 96 kHz) is conformed here with the sinc
+        // resampler; left to AudioBufferSourceNode it would be linearly interpolated. Not
+        // cached — a render-rate copy of a whole track is too large to keep around.
+        const baseBuffer = conformRate(t.buffer, sr, false);
+        let srcBuffer = baseBuffer;
         if (exportSemis !== 0 && t.buffer) {
           const kp = t._keyShiftPreview;
-          srcBuffer = (kp && kp.semis === exportSemis && kp.base === t.buffer && kp.buffer)
+          srcBuffer = (baseBuffer === t.buffer && kp && kp.semis === exportSemis && kp.base === t.buffer && kp.buffer)
             ? kp.buffer
-            : pitchShiftBuffer(off, t.buffer, exportSemis);
+            : pitchShiftBuffer(off, baseBuffer, exportSemis);
         }
         const src = off.createBufferSource(); src.buffer = srcBuffer;
         const rate = graphRate;

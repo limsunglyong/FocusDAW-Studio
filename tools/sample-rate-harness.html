@@ -1,0 +1,164 @@
+<!doctype html>
+<!-- ============================================================
+  sample-rate-harness.html — 원본 샘플레이트 유지 회귀선 (v2.13.0 · v2.13.1 자체 PCM 디코더)
+
+  지키는 것:
+    ① 불러온 파일은 **파일의 레이트 그대로** 디코드된다(96k → 96k, 48k → 48k, 44.1k → 44.1k),
+       샘플 값도 파일 그대로(16-bit 양자화 값과 정확히 일치)
+    ② 헤더를 못 읽는 입력은 종전대로 장치 레이트로 디코드된다(폴백)
+    ③ conformRate(sinc 리샘플러) 정확도 — 1 kHz · 10 kHz 사인을 48k↔44.1k↔96k 로 바꿔 해석해와 비교
+    ④ Merge — 같은 레이트(96k ×2)는 **비트 단위로 단순 합**, 레이트가 섞이면(48k + 96k) 높은 쪽(96k)에서 합
+    ⑤ 굽기 — 한 트랙에 한 레이트만 있으면 그 레이트 그대로, 섞이면 장치 레이트로 맞추되
+       **음정(주파수)·위치가 그대로**
+  🔴 실제 Chromium 에서 돈다:  npx serve -p 5174 .  →  http://localhost:5174/tools/sample-rate-harness
+  결과는 화면과 window.__RESULT 에 남는다.
+============================================================ -->
+<html><head><meta charset="utf-8"><title>Sample-rate harness</title>
+<style>body{font:13px/1.5 Consolas,monospace;background:#111;color:#ddd;padding:12px}.p{color:#7c7}.f{color:#f66}</style>
+</head><body><pre id="out">running…</pre>
+<script>
+const lines = []; let pass = 0, fail = 0;
+function ok(cond, msg) { (cond ? pass++ : fail++); lines.push(`<span class="${cond ? "p" : "f"}">${cond ? "PASS" : "FAIL"}</span> ${msg}`); }
+function load(src) { return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("load " + src)); document.head.appendChild(s); }); }
+const fmt = (x) => x.toExponential(2);
+const dBs = (x) => (x > 0 ? (20 * Math.log10(x)).toFixed(1) : "-inf") + " dB";
+
+// 16-bit PCM 스테레오 WAV (L = sin f, R = 0.5·sin f)
+function makeWav(rate, f, seconds, amp = 0.5) {
+  const n = Math.round(rate * seconds), ab = new ArrayBuffer(44 + n * 4), dv = new DataView(ab);
+  const wr = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+  wr(0, "RIFF"); dv.setUint32(4, 36 + n * 4, true); wr(8, "WAVE"); wr(12, "fmt ");
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 2, true); dv.setUint32(24, rate, true);
+  dv.setUint32(28, rate * 4, true); dv.setUint16(32, 4, true); dv.setUint16(34, 16, true); wr(36, "data"); dv.setUint32(40, n * 4, true);
+  const q = [];
+  for (let i = 0; i < n; i++) {
+    const v = amp * Math.sin(2 * Math.PI * f * i / rate);
+    const a = Math.round(v * 32767), b = Math.round(v * 0.5 * 32767);
+    dv.setInt16(44 + i * 4, a, true); dv.setInt16(46 + i * 4, b, true); q.push(a);
+  }
+  return { ab, q, n };
+}
+function sineBuf(rate, f, seconds, amp = 0.5, delay = 0) {
+  const b = new AudioBuffer({ numberOfChannels: 2, length: Math.round(rate * seconds), sampleRate: rate });
+  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); const s0 = Math.round(delay * rate);
+    for (let i = s0; i < d.length; i++) d[i] = amp * Math.sin(2 * Math.PI * f * (i - s0) / rate); }
+  return b;
+}
+// 신호 한가운데 구간에서, 해석해(같은 레이트의 사인)와의 최대 오차
+function sineErr(buf, f, amp, from = 0.25, to = 0.75) {
+  const d = buf.getChannelData(0), r = buf.sampleRate; let m = 0;
+  for (let i = Math.floor(d.length * from); i < Math.floor(d.length * to); i++) m = Math.max(m, Math.abs(d[i] - amp * Math.sin(2 * Math.PI * f * i / r)));
+  return m;
+}
+// 영교차 수로 주파수 추정(음정 확인)
+function freqOf(d, rate, from, to) {
+  let z = 0, first = -1, last = -1;
+  for (let i = from + 1; i < to; i++) if (d[i - 1] <= 0 && d[i] > 0) { z++; if (first < 0) first = i; last = i; }
+  return z > 1 ? (z - 1) * rate / (last - first) : 0;
+}
+
+async function main() {
+  await load("../version.js");
+  await load("../build/vendor/soundtouch.global.js").catch(() => {});
+  await load("../audio-engine.js");
+  const DAW = window.DAW;
+  DAW.init(); DAW.clearTracks();
+  const devRate = DAW.ctx ? DAW.ctx.sampleRate : null;
+  lines.push(`장치(ctx) 레이트: ${devRate} Hz\n`);
+
+  // ① 파일 레이트 그대로
+  for (const rate of [96000, 48000, 44100, 22050]) {
+    const w = makeWav(rate, 440, 1.0);
+    const t = await DAW.addFileBuffer(`r${rate}.wav`, w.ab.slice(0));
+    const b = t.buffer, d = b.getChannelData(0);
+    let exact = b.length === w.n;
+    // v2.13.1 — 대칭 ÷32768(JUCE · ffmpeg 와 같은 규칙). Chromium 의 양수 ÷32767 이면 여기서 FAIL.
+    for (let i = 0; exact && i < w.n; i++) exact = d[i] === w.q[i] / 32768;
+    ok(b.sampleRate === rate && b.length === w.n, `① ${rate} Hz WAV → 버퍼 ${b.sampleRate} Hz · ${b.length} 샘플 (파일 ${w.n})`);
+    ok(exact, `① ${rate} Hz — 샘플 값이 파일 그대로(16-bit 값 ÷32768, 전 샘플)`);
+  }
+  // ①b AIFF(16-bit big-endian) — Chromium 은 못 읽는다. 자체 디코더로 불러와야 한다(v2.13.1).
+  {
+    const rate = 96000, n = rate / 2, ab = new ArrayBuffer(12 + 26 + 16 + n * 4), dv = new DataView(ab);
+    const wr = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+    wr(0, "FORM"); dv.setUint32(4, ab.byteLength - 8); wr(8, "AIFF");
+    wr(12, "COMM"); dv.setUint32(16, 18); dv.setUint16(20, 2); dv.setUint32(22, n); dv.setUint16(26, 16);
+    // 80-bit extended 96000: exponent 16383+16, mantissa 96000 << (63-16)
+    dv.setUint16(28, 16383 + 16); dv.setUint32(30, (96000 * 2 ** 15) >>> 0); dv.setUint32(34, 0);
+    wr(38, "SSND"); dv.setUint32(42, 8 + n * 4); dv.setUint32(46, 0); dv.setUint32(50, 0);
+    const q = [];
+    for (let i = 0; i < n; i++) { const v = Math.round(0.5 * Math.sin(2 * Math.PI * 440 * i / rate) * 32767); dv.setInt16(54 + i * 4, v); dv.setInt16(56 + i * 4, -v); q.push(v); }
+    let t = null, err = "";
+    try { t = await DAW.addFileBuffer("a96.aiff", ab); } catch (e) { err = String(e && e.message || e); }
+    const d = t && t.buffer.getChannelData(0), r = t && t.buffer.getChannelData(1);
+    let exact = !!t && t.buffer.length === n;
+    for (let i = 0; exact && i < n; i++) exact = d[i] === q[i] / 32768 && r[i] === -q[i] / 32768;
+    ok(!!t && t.buffer.sampleRate === 96000 && exact, `①b AIFF 96 kHz 16-bit BE 불러오기 → ${t ? t.buffer.sampleRate + " Hz · " + t.buffer.length + " 샘플 · 값 일치 " + exact : "실패 " + err}`);
+  }
+  // ② 헤더 판독 실패 → 장치 레이트
+  ok(DAW._srSniff(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer) === null, "② 모르는 헤더 → null");
+  ok(DAW._srSniff(makeWav(96000, 440, 0.01).ab) === 96000, "② WAV 헤더 → 96000");
+
+  // ③ 리샘플러 정확도
+  for (const [inR, outR, f] of [[48000, 44100, 1000], [48000, 44100, 10000], [44100, 48000, 1000], [48000, 96000, 10000], [96000, 48000, 1000], [96000, 44100, 15000]]) {
+    const src = sineBuf(inR, f, 1.0, 0.5);
+    const t0 = performance.now();
+    const out = DAW._srConform(src, outR, false);
+    const ms = performance.now() - t0;
+    const e = sineErr(out, f, 0.5);
+    ok(out.sampleRate === outR && Math.abs(out.length - Math.round(src.length * outR / inR)) <= 1 && e < 5e-4,
+      `③ ${inR}→${outR} · ${f} Hz 사인: 오차 ${fmt(e)} (${dBs(e / 0.5)} 상대) · ${ms.toFixed(0)} ms/초`);
+  }
+  ok(DAW._srConform(sineBuf(48000, 440, 0.1), 48000, false).sampleRate === 48000, "③ 같은 레이트 → 그대로 반환");
+
+  // ④ Merge
+  DAW.clearTracks();
+  const a96 = sineBuf(96000, 440, 2.0, 0.6, 0.5), b96 = sineBuf(96000, 660, 2.0, 0.6, 0.5);
+  const ia = DAW.addBounceTrack("A96", a96).id, ib = DAW.addBounceTrack("B96", b96).id;
+  const rate96 = Math.max(a96.sampleRate, b96.sampleRate);
+  const m1 = await DAW.mergeTracks([ia, ib], null, { sampleRate: rate96, channels: 2, forceLocal: true });
+  let d1 = 0; { const x = m1.getChannelData(0), p = a96.getChannelData(0), q = b96.getChannelData(0); for (let i = 0; i < x.length; i++) d1 = Math.max(d1, Math.abs(x[i] - (p[i] + q[i]))); }
+  ok(m1.sampleRate === 96000 && m1.length === a96.length && d1 < 1e-6, `④ 96k + 96k → ${m1.sampleRate} Hz, 단순 합과의 최대 오차 ${fmt(d1)}`);
+
+  DAW.clearTracks();
+  const a48 = sineBuf(48000, 440, 2.0, 0.6, 0.5);
+  const ja = DAW.addBounceTrack("A48", a48).id, jb = DAW.addBounceTrack("B96", b96).id;
+  const mixRate = Math.max(a48.sampleRate, b96.sampleRate);   // app.jsx 의 bounceRate 규칙
+  const m2 = await DAW.mergeTracks([ja, jb], null, { sampleRate: mixRate, channels: 2, forceLocal: true });
+  const ref = new Float32Array(m2.length);
+  for (let i = 0; i < ref.length; i++) { const tt = i / 96000 - 0.5; if (tt >= 0) ref[i] = 0.6 * Math.sin(2 * Math.PI * 440 * tt) + 0.6 * Math.sin(2 * Math.PI * 660 * tt); }
+  let d2 = 0; { const x = m2.getChannelData(0); for (let i = Math.round(0.7 * 96000); i < Math.round(1.9 * 96000); i++) d2 = Math.max(d2, Math.abs(x[i] - ref[i])); }
+  ok(m2.sampleRate === 96000 && Math.abs(m2.length - 192000) <= 1 && d2 < 1e-3, `④ 48k + 96k → ${m2.sampleRate} Hz, 해석해와의 최대 오차 ${fmt(d2)} (48k 쪽은 sinc 로 올림)`);
+
+  // ⑤ 굽기
+  DAW.clearTracks();
+  const solo = DAW.addBounceTrack("S96", sineBuf(96000, 440, 2.0, 0.5));
+  const sc = solo.clips[0];
+  DAW.splitClip(solo.id, sc.id, 1.0);
+  const sb = DAW.tracks.find((t) => t.id === solo.id).buffer;
+  ok(sb.sampleRate === 96000, `⑤ 96k 한 레이트 트랙을 Split → 굽기 레이트 ${sb.sampleRate} Hz (변환 없음)`);
+
+  DAW.clearTracks();
+  const dst = DAW.addBounceTrack("D48", sineBuf(48000, 440, 4.0, 0.5));
+  const src = DAW.addBounceTrack("S96", sineBuf(96000, 1000, 4.0, 0.5));
+  const srcClip = src.clips[0];
+  DAW.splitClip(src.id, srcClip.id, 2.0);
+  const tail = DAW.tracks.find((t) => t.id === src.id).clips.find((c) => c.start >= 1.99);
+  // 대상 트랙 뒤쪽 절반을 지우고 그 자리에 96k 클립 복사
+  const dClip = DAW.tracks.find((t) => t.id === dst.id).clips[0];
+  DAW.splitClip(dst.id, dClip.id, 2.0);
+  const dTail = DAW.tracks.find((t) => t.id === dst.id).clips.find((c) => c.start >= 1.99);
+  if (DAW.deleteClip) DAW.deleteClip(dst.id, dTail.id);
+  const copied = DAW.copyClipToTrack(src.id, tail.id, dst.id);
+  const T = DAW.tracks.find((t) => t.id === dst.id), tb = T.buffer, td = tb.getChannelData(0), r = tb.sampleRate;
+  const fA = freqOf(td, r, Math.round(0.3 * r), Math.round(1.7 * r)), fB = freqOf(td, r, Math.round(2.3 * r), Math.round(3.7 * r));
+  ok(!!copied && r === devRate, `⑤ 48k 트랙에 96k 클립 복사 → 굽기 레이트 ${r} Hz (장치 레이트 ${devRate})`);
+  ok(Math.abs(fA - 440) < 1 && Math.abs(fB - 1000) < 2, `⑤ 음정 그대로 — 앞 ${fA.toFixed(1)} Hz (기대 440) · 뒤 ${fB.toFixed(1)} Hz (기대 1000)`);
+  ok(Math.abs(tb.duration - 4.0) < 0.01, `⑤ 길이 그대로 — ${tb.duration.toFixed(3)} s (기대 4.000)`);
+
+  lines.push(`\n${pass} PASS · ${fail} FAIL`);
+  document.getElementById("out").innerHTML = lines.join("\n");
+  window.__RESULT = { pass, fail, lines: lines.map((s) => s.replace(/<[^>]+>/g, "")) };
+}
+main().catch((e) => { document.getElementById("out").textContent = "ERROR " + e.stack + "\n\n" + lines.join("\n"); window.__RESULT = { error: String(e.stack), lines }; });
+</script></body></html>
