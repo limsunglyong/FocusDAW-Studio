@@ -271,7 +271,7 @@ function recentDateLabel(ms) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-function MenuBar({ projectName, onRename, onNew, onImport, onImportFolder, onLoadDemo, onExport, onSave, onSaveAs, onOpenProject, onOpenRecentProject, onSettings, onAdvancedAmbience, onAdvancedPan, onAdvancedEq, onUndo, onRedo, canUndo, canRedo, onDeleteAllTracks, onCleanUpUnused, onHelpManual, onHelpReleaseNotes, onCheckUpdates, onHelpAbout, onCopyAudioDiagnostics }) {
+function MenuBar({ projectName, onRename, onNew, onImport, onImportFolder, onLoadDemo, onExport, onSave, onSaveAs, onOpenProject, onOpenRecentProject, onSettings, onAdvancedAmbience, onAdvancedPan, onAdvancedEq, onUndo, onRedo, canUndo, canRedo, onDeleteAllTracks, onCleanUpUnused, onHelpManual, onHelpReleaseNotes, onCheckUpdates, onHelpLicenses, onHelpAbout, onCopyAudioDiagnostics }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(projectName);
   useEffect(() => setDraft(projectName), [projectName]);
@@ -345,6 +345,7 @@ function MenuBar({ projectName, onRename, onNew, onImport, onImportFolder, onLoa
     { sep: true },
     { label: "Copy Audio Diagnostics", icon: "info", onClick: onCopyAudioDiagnostics },
     { sep: true },
+    { label: "Licenses", icon: "book", onClick: onHelpLicenses },
     { label: "About", icon: "info", onClick: onHelpAbout },
   ];
   return (
@@ -5262,6 +5263,7 @@ function App() {
   const [showHelp, setShowHelp] = useState(false);
   const [showReleaseNotes, setShowReleaseNotes] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
+  const [showLicenses, setShowLicenses] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem("focusdaw-theme") || "default");
   const [mixerTexture, setMixerTexture] = useState(() => localStorage.getItem("focusdaw-mixer-texture") || "none");
   const [undoState, setUndoState] = useState({ canUndo: false, canRedo: false });
@@ -5413,6 +5415,7 @@ function App() {
         onHelpManual={openHelpManual}
         onHelpReleaseNotes={() => setShowReleaseNotes(true)}
         onCheckUpdates={() => checkForUpdates(true)}
+        onHelpLicenses={() => setShowLicenses(true)}
         onHelpAbout={() => setShowAbout(true)}
         onCopyAudioDiagnostics={() => H.current.onCopyAudioDiagnostics && H.current.onCopyAudioDiagnostics()} />
       <Studio projectName={projectName} projectNameRef={projectNameRef} projectPath={projectPath} startupReady={startupReady}
@@ -5428,6 +5431,7 @@ function App() {
       {showHelp && <HelpDialog onClose={() => setShowHelp(false)} />}
       {showReleaseNotes && <ReleaseNotesDialog onClose={() => setShowReleaseNotes(false)} />}
       {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
+      {showLicenses && <LicensesDialog onClose={() => setShowLicenses(false)} />}
       {updateDialog && (
         <div style={{ position: "fixed", inset: 0, zIndex: 1200, background: "rgba(8,6,4,.6)", backdropFilter: "blur(3px)", display: "grid", placeItems: "center" }}
           onMouseDown={() => updateDialog.state !== "checking" && setUpdateDialog(null)}>

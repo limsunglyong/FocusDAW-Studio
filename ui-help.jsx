@@ -487,7 +487,7 @@ function HelpDialog({ onClose, standalone = false }) {
                   </div>
                   <div className="manual-figure">
                     <img src="manual/screens-v2/01-05-help-menu.png" alt="Help 메뉴" className="manual-img" />
-                    <div className="manual-figcaption"><strong>Help</strong> — <strong>Manual</strong>(이 문서), <strong>Release Notes</strong>(버전별 변경 사항), <strong>Check for Updates</strong>(새 버전 확인·설치), <strong>Copy Audio Diagnostics</strong>(소리 문제를 알릴 때 쓰는 진단 정보 복사 — <strong>15장</strong>), <strong>About</strong>.</div>
+                    <div className="manual-figcaption"><strong>Help</strong> — <strong>Manual</strong>(이 문서), <strong>Release Notes</strong>(버전별 변경 사항), <strong>Check for Updates</strong>(새 버전 확인·설치), <strong>Copy Audio Diagnostics</strong>(소리 문제를 알릴 때 쓰는 진단 정보 복사 — <strong>15장</strong>), <strong>Licenses</strong>(앱 라이선스 AGPLv3와 포함된 오픈소스 목록), <strong>About</strong>(버전·연락처 — 이메일 주소를 누르면 메일 앱이 열립니다).</div>
                   </div>
                   <p className="manual-p"><strong>Settings</strong>는 펼쳐지는 메뉴가 아니라 누르면 바로 <strong>설정 창</strong>이 열리는 버튼입니다. 색상 테마, 믹서 창 초기화, 오디오 장치 설정이 여기에 있습니다(<strong>13장</strong>).</p>
 
@@ -598,7 +598,7 @@ function HelpDialog({ onClose, standalone = false }) {
                   </div>
                   <div className="manual-figure">
                     <img src="manual/screens-v2/01-05-help-menu.png" alt="Help menu" className="manual-img" />
-                    <div className="manual-figcaption"><strong>Help</strong> — <strong>Manual</strong> (this document), <strong>Release Notes</strong>, <strong>Check for Updates</strong> (download and install a new version), <strong>Copy Audio Diagnostics</strong> (copies diagnostic details for reporting a sound problem — <strong>ch. 15</strong>), <strong>About</strong>.</div>
+                    <div className="manual-figcaption"><strong>Help</strong> — <strong>Manual</strong> (this document), <strong>Release Notes</strong>, <strong>Check for Updates</strong> (download and install a new version), <strong>Copy Audio Diagnostics</strong> (copies diagnostic details for reporting a sound problem — <strong>ch. 15</strong>), <strong>Licenses</strong> (the app's AGPLv3 license and the open-source components it includes), <strong>About</strong> (version and contact — click the email address to write to us).</div>
                   </div>
                   <p className="manual-p"><strong>Settings</strong> is not a drop-down menu — clicking it opens the <strong>Settings window</strong> directly, with color themes, the mixer-window reset, and audio device setup (<strong>ch. 13</strong>).</p>
 
@@ -3243,6 +3243,106 @@ function ReleaseNotesDialog({ onClose }) {
   );
 }
 
+// ── v2.13.3 — 연락처 · 외부 링크 · 오픈소스 라이선스(AGPLv3) ─────────────────────
+// 외부 링크는 메인 프로세스의 open-external-url 로만 연다(github.com https · 연락처 mailto 만 허용).
+const CONTACT_EMAIL = "focustone.el@gmail.com";
+const SOURCE_REPO_URL = "https://github.com/limsunglyong/FocusDAW-Studio";
+
+function openExternalLink(url) {
+  const api = window.electronAPI;
+  if (api && typeof api.openExternalUrl === "function") {
+    api.openExternalUrl(url).catch((err) => console.warn("[FocusDAW] Could not open link:", url, err));
+  } else {
+    window.open(url, "_blank", "noopener");   // 브라우저 미리보기(Electron 밖)
+  }
+}
+
+// 앱 안의 고지. 원문은 저장소의 LICENSE · THIRD_PARTY_NOTICES.md — 라이브러리를 더하거나 빼면 셋을 함께 고친다.
+const THIRD_PARTY_COMPONENTS = [
+  { name: "JUCE 8", license: "AGPLv3", use: "Native audio engine (devices, playback, file formats, DSP)" },
+  { name: "SoundTouch", license: "LGPL-2.1", use: "Time stretching and pitch shifting (native engine)" },
+  { name: "SoundTouchJS", license: "LGPL-2.1", use: "Time stretching and pitch shifting (preview)" },
+  { name: "FFmpeg (ffmpeg-static)", license: "GPL-3.0-or-later", use: "Audio decoding and encoding" },
+  { name: "LAME (lamejs)", license: "LGPL-3.0", use: "MP3 encoding" },
+  { name: "Meyda", license: "MIT", use: "Audio feature extraction (BPM detection)" },
+  { name: "React · React DOM", license: "MIT", use: "User interface" },
+  { name: "Electron", license: "MIT", use: "Desktop application shell" },
+  { name: "electron-updater", license: "MIT", use: "Update checks" },
+  { name: "Fonts", license: "SIL OFL 1.1", use: "Cinzel, Elms Sans, Google Sans Flex, Michroma, Nanum Myeongjo, Orbitron, Saira Condensed, Space Grotesk, Space Mono, Tai Heritage Pro" },
+];
+
+function LicensesDialog({ onClose }) {
+  const headingStyle = { fontSize: 12, fontWeight: 800, letterSpacing: ".10em", textTransform: "uppercase", color: "var(--amber)", margin: "0 0 10px" };
+  const pStyle = { margin: "0 0 10px", color: "var(--cream-2)", fontSize: 13, lineHeight: 1.55 };
+  const linkBtn = { height: 28, padding: "0 12px", fontSize: 12, justifyContent: "center" };
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.65)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 860 }}
+      onClick={e => e.target === e.currentTarget && onClose()}>
+      <div style={{ background: "var(--bg2)", border: "1px solid color-mix(in srgb, var(--cream) 30%, transparent)", borderRadius: 14, width: 600, maxWidth: "94vw", maxHeight: "86vh", display: "flex", flexDirection: "column", boxShadow: "var(--shadow)", overflow: "hidden" }}>
+        <div style={{ padding: "12px 16px", borderBottom: "1px solid color-mix(in srgb, var(--cream) 30%, transparent)", display: "flex", alignItems: "center", justifyContent: "space-between", userSelect: "none", WebkitUserSelect: "none" }}>
+          <span style={{ fontWeight: 700, fontSize: 13, letterSpacing: ".06em", color: "var(--cream-2)", textTransform: "uppercase" }}>LICENSES</span>
+          <button className="iconbtn" onClick={onClose} style={{ fontSize: 18, lineHeight: 1, padding: 0, minWidth: 0, width: "auto", height: "auto", background: "none", border: "none", color: "var(--muted)", cursor: "pointer" }}>×</button>
+        </div>
+
+        <div className="theme-scroll release-notes-scroll" style={{ padding: "24px 28px 18px", overflowY: "auto" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 18 }}>
+            <div style={{ width: 56, height: 56, borderRadius: 14, background: "color-mix(in srgb, var(--surface) 60%, transparent)", border: "1px solid color-mix(in srgb, var(--cream) 16%, transparent)", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "var(--shadow)", flex: "0 0 auto" }}>
+              <Logo size={38} style={{ borderRadius: 9 }} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontFamily: '"Cinzel", serif', fontSize: 22, fontWeight: 400, color: "var(--cream)", lineHeight: 1.15 }}>Open Source Licenses</div>
+              <div style={{ marginTop: 8, fontSize: 12.5, color: "var(--dim)" }}>
+                FocusDAW Studio <span className="mono" style={{ color: "var(--cream-2)", fontWeight: 700 }}>v{window.APP_VERSION || ""}</span> · GNU AGPLv3
+              </div>
+            </div>
+          </div>
+
+          <div style={{ marginTop: 18 }}>
+            <h3 style={headingStyle}>FocusDAW Studio</h3>
+            <p style={pStyle}>Copyright © 2026 focustone</p>
+            <p style={pStyle}>
+              This program is free software: you can redistribute it and/or modify it under the terms of the
+              GNU Affero General Public License as published by the Free Software Foundation, either version 3
+              of the License, or (at your option) any later version.
+            </p>
+            <p style={pStyle}>
+              This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+              even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+              Affero General Public License for more details.
+            </p>
+            <p style={pStyle}>The complete source code is available on GitHub.</p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+              <button className="btn" style={linkBtn} onClick={() => openExternalLink(`${SOURCE_REPO_URL}/blob/main/LICENSE`)}>View License (AGPLv3)</button>
+              <button className="btn" style={linkBtn} onClick={() => openExternalLink(SOURCE_REPO_URL)}>Source Code</button>
+            </div>
+          </div>
+
+          <div style={{ marginTop: 24 }}>
+            <h3 style={headingStyle}>Third-Party Components</h3>
+            <p style={{ ...pStyle, color: "var(--dim)", fontSize: 12.5 }}>FocusDAW Studio includes the following software. Each is used under its own license.</p>
+            <div style={{ border: "1px solid color-mix(in srgb, var(--cream) 14%, transparent)", borderRadius: 10, overflow: "hidden" }}>
+              {THIRD_PARTY_COMPONENTS.map((c, i) => (
+                <div key={c.name} style={{ display: "grid", gridTemplateColumns: "150px 140px 1fr", gap: 10, padding: "8px 12px", fontSize: 12.5, lineHeight: 1.45, borderTop: i ? "1px solid color-mix(in srgb, var(--cream) 10%, transparent)" : "none" }}>
+                  <span style={{ color: "var(--cream)", fontWeight: 700 }}>{c.name}</span>
+                  <span className="mono" style={{ color: "var(--accent)" }}>{c.license}</span>
+                  <span style={{ color: "var(--dim)" }}>{c.use}</span>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+              <button className="btn" style={linkBtn} onClick={() => openExternalLink(`${SOURCE_REPO_URL}/blob/main/THIRD_PARTY_NOTICES.md`)}>Full Notices</button>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ padding: "12px 16px 18px", display: "flex", justifyContent: "center", borderTop: "1px solid color-mix(in srgb, var(--cream) 14%, transparent)" }}>
+          <button className="btn" onClick={onClose} style={{ minWidth: 90, height: 32, justifyContent: "center" }}>OK</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AboutDialog({ onClose }) {
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.65)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 850, userSelect: "none", WebkitUserSelect: "none" }}
@@ -3277,9 +3377,18 @@ function AboutDialog({ onClose }) {
             FocusDAW Studio is a desktop stem-mixing DAW. It lets you import separated audio stems, balance each track, draw volume automation, shape the master with EQ and output effects, and export a final MP3 or WAV mixdown.
           </div>
 
-          {/* Email */}
-          <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--accent)", marginBottom: 24 }}>
-            focustone.el@gmail.com
+          {/* Email — v2.13.3: 클릭하면 기본 메일 앱이 이 주소로 새 메일을 연다 */}
+          <div style={{ marginBottom: 14 }}>
+            <a href={`mailto:${CONTACT_EMAIL}`} title="Send an email"
+              onClick={(e) => { e.preventDefault(); openExternalLink(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("FocusDAW Studio v" + (window.APP_VERSION || ""))}`); }}
+              style={{ fontSize: 13.5, fontWeight: 600, color: "var(--accent)", textDecoration: "none", cursor: "pointer", borderBottom: "1px dashed color-mix(in srgb, var(--accent) 55%, transparent)" }}>
+              {CONTACT_EMAIL}
+            </a>
+          </div>
+
+          {/* License line — AGPLv3 */}
+          <div style={{ fontSize: 12, color: "var(--dim)", marginBottom: 24 }}>
+            Free and open source · GNU AGPLv3
           </div>
 
           {/* OK Button */}

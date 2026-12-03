@@ -1,7 +1,8 @@
 {
   "name": "focusdaw-studio",
-  "version": "2.13.2",
+  "version": "2.13.3",
   "description": "Stem mixing DAW 🇥🇷Electron desktop app",
+  "license": "AGPL-3.0-or-later",
   "main": "electron/main.js",
   "repository": {
     "type": "git",
@@ -35,6 +36,8 @@
     "productName": "FocusDAW Studio",
     "artifactName": "FocusDAW-Studio-Setup-${version}.${ext}",
     "files": [
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md",
       "electron/**/*",
       "assets/**/*",
       "Demos/**/*",

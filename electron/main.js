@@ -44,6 +44,7 @@ try { ffmpegPath = require('ffmpeg-static'); } catch (e) {
   console.warn('[FocusDAW] ffmpeg-static not found — MP3 encoding unavailable. Run: npm install');
 }
 
+const CONTACT_EMAIL = 'focustone.el@gmail.com';   // Help ▸ About 의 연락처 — open-external-url 이 이 주소의 mailto 만 연다
 const AUDIO_EXT = /\.(mp3|wav|aiff?|m4a|ogg|flac)$/i;
 const PROJECT_EXT = /\.focus$/i;
 
@@ -1216,7 +1217,10 @@ ipcMain.handle('open-help', async () => {
 ipcMain.handle('open-external-url', async (event, url) => {
   assertTrustedIpc(event);
   const parsed = new URL(String(url || ''));
-  if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') {
+  // v2.13.3 — Help ▸ About 의 이메일 링크. 메일 주소는 하나만 정확히 허용한다(임의 mailto 차단).
+  const isGithub = parsed.protocol === 'https:' && parsed.hostname === 'github.com';
+  const isContactMail = parsed.protocol === 'mailto:' && parsed.pathname.toLowerCase() === CONTACT_EMAIL;
+  if (!isGithub && !isContactMail) {
     throw new Error('Blocked external URL.');
   }
   await shell.openExternal(parsed.toString());
