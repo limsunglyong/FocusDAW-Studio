@@ -1349,6 +1349,9 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
   const [mergeTracksName, setMergeTracksName] = useState("");
   const [mergeTracksOptions, setMergeTracksOptions] = useState({ channels: "stereo", originals: "mute" });
   const [mergeTracksBusy, setMergeTracksBusy] = useState(false);
+  // v2.13.2 — track-header right-click menu { x, y, ids } and the delete confirmation (ids).
+  const [trackMenu, setTrackMenu] = useState(null);
+  const [confirmDeleteTrackIds, setConfirmDeleteTrackIds] = useState(null);
   const [showMixer, setShowMixer] = useState(false);
   const [showAdvancedPan, setShowAdvancedPan] = useState(false);
   const audioInTrackCount = DAW.tracks.filter((t) => t.kind === "audioIn").length;
@@ -1825,6 +1828,27 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
     setMergeTracksName(getDefaultMergeTracksName());
     setMergeTracksNotice(true);
   }, [getDefaultMergeTracksName]);
+
+  // v2.13.2 — right-click on a track header (or a file track's lane). The menu acts on the
+  // SELECTION when the clicked track is part of it; otherwise it selects that track alone
+  // first (the usual DAW rule), so what the menu says is what is highlighted on screen.
+  // Only file-group tracks are selectable; an Audio In track's menu acts on itself.
+  const openTrackMenu = useCallback((trackId, e) => {
+    if (e) { e.preventDefault(); e.stopPropagation(); }
+    let ids = [trackId];
+    if (fileTrackIdSet.has(trackId)) {
+      if (selectedFileTrackIds.includes(trackId)) {
+        ids = selectedFileTrackIds.filter((id) => fileTrackIdSet.has(id));
+      } else {
+        setSelectedFileTrackIds([trackId]);
+        lastSelectedFileTrackId.current = trackId;
+      }
+    }
+    // Track (screen) order, not click order — the delete confirmation lists them.
+    const order = new Map(DAW.tracks.map((t, i) => [t.id, i]));
+    ids = ids.slice().sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+    setTrackMenu({ x: e ? e.clientX : 0, y: e ? e.clientY : 0, ids });
+  }, [fileTrackIdSet, selectedFileTrackIds]);
 
   const updateTimelineView = useCallback(() => {
     const el = arrangeRef.current;
@@ -4530,6 +4554,31 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
     force((n) => n + 1);
   };
 
+  // v2.13.2 — delete several tracks as ONE undo step (removeTrack pushes one per call).
+  // Same rule as removeTrack: removing every track clears the history instead.
+  const removeTracks = (ids) => {
+    const live = (ids || []).filter((id) => DAW.tracks.some((t) => t.id === id));
+    if (!live.length) return;
+    const deletingAll = live.length === DAW.tracks.length;
+    if (deletingAll) {
+      undoStack.current = [];
+      redoStack.current = [];
+      lastUndoKey.current = null;
+      if (onUndoStateChange) onUndoStateChange({ canUndo: false, canRedo: false });
+    } else {
+      pushUndo();
+    }
+    live.forEach((id) => DAW.removeTrack(id));
+    setSelectedFileTrackIds((cur) => cur.filter((id) => !live.includes(id)));
+    if (lastSelectedFileTrackId.current && live.includes(lastSelectedFileTrackId.current)) lastSelectedFileTrackId.current = null;
+    if (deletingAll) {
+      fitTimelineRef.current = true;
+      updateTimeMin();
+    }
+    saveRecentProject(projectName, projectPath);
+    force((n) => n + 1);
+  };
+
   const onDrop = async (e) => {
     e.preventDefault();
     setDragOver(false);
@@ -4740,6 +4789,7 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
                   onFocusFx={focusMixerFx}
                   selected={selectedFileTrackSet.has(t.id)}
                   onSelect={(e) => selectFileTrack(t.id, e)}
+                  onHeaderMenu={(e) => openTrackMenu(t.id, e)}
                   onMuteAllFiles={muteAllFileTracks}
                   onRename={renameTrack}
                   selectedClipId={selectedClip && selectedClip.trackId === t.id ? selectedClip.clipId : null}
@@ -4781,6 +4831,7 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
                   onSeek={guardedUserSeek}
                   onFocusFx={focusMixerFx}
                   onRename={renameTrack}
+                  onHeaderMenu={(e) => openTrackMenu(t.id, e)}
                   selectedClipId={selectedClip && selectedClip.trackId === t.id ? selectedClip.clipId : null}
                   selectedClipIds={clipSel && clipSel.trackId === t.id ? clipSel.clipIds : EMPTY_CLIP_IDS}
                   nudge={nudgeGhost && nudgeGhost.trackId === t.id ? nudgeGhost : null}
@@ -4874,6 +4925,71 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
       )}
 
       {showExport && <ExportDialog projectName={projectName} onClose={() => setShowExport(false)} />}
+      {trackMenu && (() => {
+        const menuTracks = trackMenu.ids.map((id) => DAW.tracks.find((t) => t.id === id)).filter(Boolean);
+        if (!menuTracks.length) return null;
+        const n = menuTracks.length;
+        const one = n === 1 ? menuTracks[0] : null;
+        const canMerge = n >= 2 && menuTracks.every(isFileGroupTrack) && !mergeTracksBusy;
+        const canConvert = !!one && canConvertTrackToBounce(one);
+        const convertWhy = n !== 1 ? "Select a single track to convert it."
+          : canConvert ? "Make this track clip-editable so its audio can be moved, trimmed, and copied onto an Audio In track. The audio itself is not changed, and Undo reverts it."
+          : one.needsAudio ? "This track's audio is not loaded. Re-link the file first."
+          : one.kind === "bounce" ? "This is already a Bounce track — it is clip-editable."
+          : one.kind === "audioIn" ? "Audio In tracks are already clip-editable."
+          : "Only an imported file track can be converted.";
+        const items = [
+          { heading: true, label: one ? one.name : `${n} tracks selected` },
+          { label: "Merge Tracks...", disabled: !canMerge, onClick: openMergeTracksDialog,
+            title: canMerge ? "Render the selected tracks into one Bounce track."
+              : n < 2 ? "Select 2 or more tracks (Ctrl+click or Shift+click their headers) to merge them."
+              : "Only tracks in the File Tracks group can be merged." },
+          { label: "Convert to Bounce Track", disabled: !canConvert, title: convertWhy,
+            onClick: () => handleConvertToBounce(one.id) },
+          { sep: true },
+          { label: n === 1 ? "Delete Track..." : `Delete ${n} Tracks...`,
+            onClick: () => setConfirmDeleteTrackIds(menuTracks.map((t) => t.id)) },
+        ];
+        return <ClipContextMenu x={trackMenu.x} y={trackMenu.y} items={items} onClose={() => setTrackMenu(null)} />;
+      })()}
+      {confirmDeleteTrackIds && (() => {
+        const del = confirmDeleteTrackIds.map((id) => DAW.tracks.find((t) => t.id === id)).filter(Boolean);
+        const close = () => setConfirmDeleteTrackIds(null);
+        if (!del.length) return null;
+        const all = del.length === DAW.tracks.length;
+        const shown = del.slice(0, 6);
+        return (
+          <div style={{ position: "fixed", inset: 0, zIndex: 1200, background: "rgba(8,6,4,.6)", backdropFilter: "blur(3px)", display: "grid", placeItems: "center" }}
+            onMouseDown={close} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+            <div onMouseDown={(e) => e.stopPropagation()} style={{ width: 360, background: "var(--bg)", border: "1px solid var(--line-strong)", borderRadius: 14, boxShadow: "var(--shadow)", overflow: "hidden" }}>
+              <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--line)", display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ width: 22, height: 22, borderRadius: 5, display: "grid", placeItems: "center", background: "var(--red)", color: "#fff", fontSize: 14, fontWeight: 700, lineHeight: 1 }}>−</span>
+                <span style={{ fontWeight: 600, fontSize: 14 }}>{del.length === 1 ? "Delete track" : `Delete ${del.length} tracks`}</span>
+              </div>
+              <div style={{ padding: "18px 20px" }}>
+                <div style={{ fontSize: 12.5, color: "var(--cream-2)", lineHeight: 1.6 }}>
+                  {del.length === 1 ? <>Delete the track '{del[0].name}'?</> : <>Delete these {del.length} tracks?</>}
+                </div>
+                {del.length > 1 && (
+                  <div style={{ marginTop: 8, fontSize: 12, color: "var(--muted)", lineHeight: 1.6 }}>
+                    {shown.map((t) => <div key={t.id} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>• {t.name}</div>)}
+                    {del.length > shown.length && <div>… and {del.length - shown.length} more</div>}
+                  </div>
+                )}
+                <div style={{ marginTop: 10, fontSize: 11.5, color: "var(--faint)", lineHeight: 1.5 }}>
+                  {all ? "This removes every track and clears the Undo history." : del.length === 1 ? "Undo (Ctrl+Z) brings it back." : "Undo (Ctrl+Z) brings them all back in one step."}
+                </div>
+                <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
+                  {/* Focus starts on Cancel: Enter must not delete, Esc closes (keydown bubbles to the backdrop). */}
+                  <button className="btn" style={{ flex: 1 }} autoFocus onClick={close}>Cancel</button>
+                  <button className="btn primary" style={{ flex: 1 }}
+                    onClick={() => { const ids = del.map((t) => t.id); close(); removeTracks(ids); }}>Delete</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {mergeTracksNotice && (
         <div style={{ position: "fixed", inset: 0, zIndex: 1100, background: "rgba(8,6,4,.6)", backdropFilter: "blur(3px)", display: "grid", placeItems: "center" }}
           onMouseDown={() => { if (!mergeTracksBusy) setMergeTracksNotice(false); }}>

@@ -1308,6 +1308,7 @@
             </table>
 
             <div class="warning">트랙 삭제와 오토메이션 초기화는 확인 후 즉시 적용됩니다. 필요하면 삭제 전에 프로젝트를 저장해 두세요.</div>
+            <div class="note"><strong>트랙 머리글을 우클릭</strong>하면 트랙 메뉴가 열립니다 <span class="appver-since">(v2.13.2)</span> — <strong>Merge Tracks...</strong>(2개 이상 선택), <strong>Convert to Bounce Track</strong>(파일 트랙 1개 선택), <strong>Delete Track...</strong>. 우클릭한 트랙이 선택에 들어 있으면 <strong>선택한 트랙 전체</strong>에, 아니면 그 트랙 하나에 적용됩니다. 여러 트랙을 지울 때는 확인 창에 목록이 나오고, <strong>Ctrl+Z 한 번</strong>으로 모두 되돌아옵니다.</div>
 
             <h3>트랙 이름 바꾸기</h3>
             <p>트랙 헤더의 제목을 <strong>더블클릭</strong>하면 그 자리에서 이름을 고칠 수 있습니다(Enter 확정, Esc 취소). <strong>트랙 이름과 녹음 파일 이름은 따로 관리</strong>되므로, 트랙 이름을 바꿔도 디스크의 녹음 파일 이름은 그대로 유지됩니다.</p>
@@ -1332,7 +1333,7 @@
 
             <h3>트랙 병합 — Merge Tracks (Bounce)</h3>
             <p>여러 스템을 <strong>하나의 오디오 트랙으로 합치는</strong> 기능입니다. 스템이 많아 화면이 복잡하거나, 반주 전체를 한 덩어리로 묶어 두고 보컬 작업에만 집중하고 싶을 때 씁니다.</p>
-            <p>합칠 파일 트랙들을 고른 뒤 FILE TRACKS 머리글 오른쪽의 <strong>MERGE TRACKS…</strong> 버튼을 누르면 설정 창이 열립니다. 이 버튼은 <strong>트랙을 2개 이상 선택해야</strong> 활성화되며, 버튼 왼쪽에 선택한 트랙 수가 표시됩니다.</p>
+            <p>합칠 파일 트랙들을 고른 뒤 FILE TRACKS 머리글 오른쪽의 <strong>MERGE TRACKS…</strong> 버튼을 누르면 설정 창이 열립니다. 이 버튼은 <strong>트랙을 2개 이상 선택해야</strong> 활성화되며, 버튼 왼쪽에 선택한 트랙 수가 표시됩니다. 선택한 트랙의 <strong>머리글을 우클릭</strong>해 <strong>Merge Tracks...</strong>를 골라도 같은 창이 열립니다 <span class="appver-since">(v2.13.2)</span>.</p>
             <p>여러 트랙을 선택하는 방법은 두 가지입니다. 트랙 헤더의 빈 곳을 클릭하면 됩니다.</p>
             <table>
               <tbody>
@@ -1361,7 +1362,7 @@
             <div class="note"><strong>바운스는 선택한 트랙을 그대로 더한 소리입니다.</strong> 마스터(Output FX)의 EQ · 리버브 · 에코 · Saturation · 페이드는 넣지 않습니다 — Bounce 트랙도 재생할 때 마스터를 지나므로, 넣으면 두 번 걸립니다. 파일은 <strong>32-bit float WAV</strong>로 저장되어 합이 0 dBFS를 넘어도 <strong>잘리지 않습니다</strong>. 이런 트랙은 피크가 레인 안에 들어오도록 파형을 <strong>줄여서</strong> 그리므로 다른 트랙보다 작아 보일 수 있습니다. 위아래의 <strong>빨간 점선</strong>이 0 dBFS이고, 그 바깥의 <strong>빨간 끝</strong>은 0 dBFS를 넘는 곳을 표시할 뿐 소리가 망가졌다는 뜻이 아닙니다. 최종 음량은 <strong>Master Volume</strong>과 Export에서 맞추면 되고, Bounce를 몇 번 겹쳐 합쳐도 결과는 같습니다. <strong>샘플레이트</strong>는 원본 그대로입니다 — 48 kHz 스템을 합치면 48 kHz, 레이트가 다른 파일이 섞이면 그중 <strong>가장 높은 레이트</strong>로 만들어집니다(낮춰서 고음역을 잃지 않도록). Export 때 고른 레이트로 한 번만 변환됩니다.</div>
 
             <h3>파일 트랙을 클립 편집 트랙으로 — Convert to Bounce Track</h3>
-            <p>파일 트랙은 통째로만 다룰 수 있고 클립 편집이 되지 않습니다. 파일 트랙의 파형을 <strong>우클릭</strong>하고 <strong>Convert to Bounce Track</strong>을 고르면 그 트랙이 <strong>Bounce 트랙</strong>으로 바뀌어 클립 이동·트림·복사를 쓸 수 있습니다. 오디오 자체는 바뀌지 않고, <strong>Undo</strong>로 되돌릴 수 있습니다. 반주의 한 부분을 클립 메뉴의 <strong>Copy to track</strong>으로 Audio In 트랙에 가져와 작업할 때 씁니다(<strong>4장</strong>).</p>
+            <p>파일 트랙은 통째로만 다룰 수 있고 클립 편집이 되지 않습니다. 파일 트랙 <strong>하나만</strong> 선택한 상태에서 트랙 <strong>머리글</strong>(또는 파형)을 <strong>우클릭</strong>하고 <strong>Convert to Bounce Track</strong>을 고르면 그 트랙이 <strong>Bounce 트랙</strong>으로 바뀌어 클립 이동·트림·복사를 쓸 수 있습니다. 오디오 자체는 바뀌지 않고, <strong>Undo</strong>로 되돌릴 수 있습니다. 반주의 한 부분을 클립 메뉴의 <strong>Copy to track</strong>으로 Audio In 트랙에 가져와 작업할 때 씁니다(<strong>4장</strong>).</p>
 
             <h3>Edit 메뉴 — 모든 트랙 삭제 (Delete all tracks) <span class="appver-since">(v1.9.0)</span></h3>
             <p>상단 <strong>Edit</strong> 메뉴의 Undo / Redo 아래에 <strong>Delete all tracks</strong> 항목이 있습니다. 현재 불러온 <strong>오디오 트랙만 모두 비우고</strong>, 마스터(프로젝트 전체)에 걸어 둔 <strong>이펙트 설정은 그대로 유지</strong>합니다. 같은 이펙트 체인(마스터 EQ·리버브·에코·Ambience·페이드 등)을 유지한 채 다른 스템 세트로 교체할 때 유용합니다.</p>
@@ -1438,6 +1439,7 @@
             </table>
 
             <div class="warning">Track deletion and automation resets take effect immediately after confirmation. Save your project first if you are unsure.</div>
+            <div class="note"><strong>Right-click a track header</strong> to open the track menu <span class="appver-since">(v2.13.2)</span> — <strong>Merge Tracks...</strong> (two or more selected), <strong>Convert to Bounce Track</strong> (one file track selected), and <strong>Delete Track...</strong>. If the track you right-click is part of the selection, the menu acts on <strong>the whole selection</strong>; otherwise on that track alone. Deleting several tracks lists them in the confirmation, and <strong>one Ctrl+Z</strong> brings them all back.</div>
 
             <h3>Renaming tracks</h3>
             <p><strong>Double-click</strong> a track title in the header to edit it in place (Enter to confirm, Esc to cancel). <strong>Track names and recording file names are handled separately</strong>, so renaming a track leaves the recorded files on disk untouched.</p>
@@ -1462,7 +1464,7 @@
 
             <h3>Merge Tracks (Bounce)</h3>
             <p>Merging renders several stems down to <strong>a single audio track</strong> — useful when there are too many stems on screen, or when you want the whole backing as one block so you can focus on the vocal.</p>
-            <p>Select the file tracks to combine, then press <strong>MERGE TRACKS…</strong> at the right of the FILE TRACKS header. The button only becomes active once <strong>two or more tracks are selected</strong>, and shows the selected count beside it.</p>
+            <p>Select the file tracks to combine, then press <strong>MERGE TRACKS…</strong> at the right of the FILE TRACKS header. The button only becomes active once <strong>two or more tracks are selected</strong>, and shows the selected count beside it. You can also <strong>right-click the header</strong> of a selected track and choose <strong>Merge Tracks...</strong> <span class="appver-since">(v2.13.2)</span>.</p>
             <p>There are two ways to select several tracks — click an empty part of the track header.</p>
             <table>
               <tbody>
@@ -1491,7 +1493,7 @@
             <div class="note"><strong>A bounce is the plain sum of the selected tracks.</strong> Output FX (master EQ, reverb, echo, saturation, fades) is not baked in — a Bounce track still plays through the master, so it would be applied twice. The file is saved as a <strong>32-bit float WAV</strong>, so a sum louder than 0 dBFS is <strong>kept intact, not clipped</strong>. Such a track is drawn <strong>scaled down</strong> so its peaks fit the lane, so it may look smaller than the others. The <strong>dashed red lines</strong> mark 0 dBFS, and the <strong>red tips</strong> beyond them only show where it goes over; nothing is damaged. Set the final level with <strong>Master Volume</strong> and Export — merging bounces again, in any order, gives the same result. The <strong>sample rate</strong> is kept from the sources — 48 kHz stems give a 48 kHz bounce; when rates are mixed, the <strong>highest</strong> one is used so nothing above the lower Nyquist is lost. Export converts once, to the rate you choose.</div>
 
             <h3>Making a file track clip-editable — Convert to Bounce Track</h3>
-            <p>A file track is handled as a whole and has no clip editing. <strong>Right-click</strong> its waveform and choose <strong>Convert to Bounce Track</strong> to turn it into a <strong>Bounce track</strong>, which you can move, trim, and copy as clips. The audio itself is not changed, and <strong>Undo</strong> reverts it. Use it when you want to bring part of the backing onto an Audio In track with the clip menu's <strong>Copy to track</strong> (<strong>ch. 4</strong>).</p>
+            <p>A file track is handled as a whole and has no clip editing. With <strong>only that track</strong> selected, <strong>right-click</strong> its <strong>header</strong> (or its waveform) and choose <strong>Convert to Bounce Track</strong> to turn it into a <strong>Bounce track</strong>, which you can move, trim, and copy as clips. The audio itself is not changed, and <strong>Undo</strong> reverts it. Use it when you want to bring part of the backing onto an Audio In track with the clip menu's <strong>Copy to track</strong> (<strong>ch. 4</strong>).</p>
 
             <h3>Edit Menu — Delete all tracks <span class="appver-since">(v1.9.0)</span></h3>
             <p>The top <strong>Edit</strong> menu offers <strong>Delete all tracks</strong> below Undo / Redo. It clears <strong>all loaded audio tracks at once while keeping the master (project-wide) effect settings intact</strong> — handy when you want to swap in a different set of stems but keep the same effect chain (master EQ, reverb, echo, Ambience, fades, etc.).</p>

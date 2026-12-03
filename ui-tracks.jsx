@@ -557,7 +557,7 @@ function inputGainTickLeft(value) {
   return pad + norm * (INPUT_GAIN_SLIDER_WIDTH - INPUT_GAIN_THUMB_SIZE);
 }
 
-function TrackHeader({ track, idx, playbackLevel, inputLevel, inputGr = 0, recordingActive = false, onParam, onRemove, laneH, sizeLaneH = laneH, onFocusFx, selected = false, onSelect, indent = 0, onMuteAllFiles, onRename }) {
+function TrackHeader({ track, idx, playbackLevel, inputLevel, inputGr = 0, recordingActive = false, onParam, onRemove, laneH, sizeLaneH = laneH, onFocusFx, selected = false, onSelect, indent = 0, onMuteAllFiles, onRename, onHeaderMenu }) {
   const p = track.params;
   const inputGainValue = Math.max(0.1, Math.min(4, p.inputGain == null ? 1 : p.inputGain));
   const inputChannel = Math.max(0, Number.isFinite(+p.inputChannel) ? +p.inputChannel : 0);
@@ -641,7 +641,16 @@ function TrackHeader({ track, idx, playbackLevel, inputLevel, inputGr = 0, recor
   };
   return (
     <React.Fragment>
-    <div onMouseDown={onSelect}
+    {/* v2.13.2 — right button does NOT go to the selection handler: a plain right-press on
+        one of several selected tracks would collapse the selection to that track before the
+        menu opened, and "Merge 3 tracks" would become "1 track". The menu (onHeaderMenu,
+        app.jsx) decides the selection itself. Controls inside the header (inputs, buttons,
+        the title editor) keep the browser's own context menu. */}
+    <div onMouseDown={(e) => { if (e.button === 2) return; if (onSelect) onSelect(e); }}
+      onContextMenu={onHeaderMenu ? (e) => {
+        if (e.target && e.target.closest && e.target.closest("input,select,textarea")) return;
+        onHeaderMenu(e);
+      } : undefined}
       style={{ width: HEADER_W - indent, flex: `0 0 ${HEADER_W - indent}px`, marginLeft: indent, position: "sticky", left: indent, zIndex: 6,
       background: track.kind === "audioIn"
         ? "var(--audio-in-track-bg)"
@@ -901,6 +910,16 @@ function TrackHeader({ track, idx, playbackLevel, inputLevel, inputGr = 0, recor
   );
 }
 
+// v2.13.2 — the Convert to Bounce Track rule (unchanged from v2.6.0), shared by the track
+// menu in app.jsx: an imported FILE track (not already clip-editable) whose audio is loaded.
+// Legacy tracks saved before `kind` existed read as file-group too (ui-kit isFileGroupTrack),
+// so `!track.kind` counts as a file track here as well.
+function canConvertTrackToBounce(track) {
+  if (!track) return false;
+  const clipEditable = !track.lockedToZero && (track.kind === "audioIn" || track.kind === "bounce");
+  return !clipEditable && !track.needsAudio && (track.kind === "file" || !track.kind);
+}
+
 /* ---------- one track row (header + lane) ---------- */
 // Right-click menu for a clip: the edit actions with their keyboard shortcuts.
 // Positioned at the cursor and clamped so it never spills out of the window.
@@ -1030,7 +1049,7 @@ function RecordingOffsetCalModal({ prev, next, recOff, moveMs, onClose }) {
   );
 }
 
-function TrackRow({ track, idx, pxPerSec, ampZoom, laneH, sizeLaneH = laneH, playhead, playbackLevel, inputLevel = 0, inputGr = 0, recordingActive = false, onParam, onRemove, onSeek, tool, onSplit, onJoin, onBeforeChange, onFocusFx, selected = false, onSelect, headerIndent = 0, onMuteAllFiles, onRename, selectedClipId = null, selectedClipIds = EMPTY_CLIP_IDS, nudge = null, onSelectClip, onMoveClip, onMoveClips, onTrimStart, onTrimEnd, onSetClipGain, onDeleteClip, onCopyClip, onCopyClipToTrack, onConvertToBounce, onPasteClip, onDuplicateClip, onConsolidateClips, onFlattenComp, onSetCompRegion, onClearComp, onDeselectClip, onSetTool, onSetActiveTake, onDeleteTake, countIn = null, viewScrollLeft = 0 }) {
+function TrackRow({ track, idx, pxPerSec, ampZoom, laneH, sizeLaneH = laneH, playhead, playbackLevel, inputLevel = 0, inputGr = 0, recordingActive = false, onParam, onRemove, onSeek, tool, onSplit, onJoin, onBeforeChange, onFocusFx, selected = false, onSelect, headerIndent = 0, onMuteAllFiles, onRename, onHeaderMenu, selectedClipId = null, selectedClipIds = EMPTY_CLIP_IDS, nudge = null, onSelectClip, onMoveClip, onMoveClips, onTrimStart, onTrimEnd, onSetClipGain, onDeleteClip, onCopyClip, onCopyClipToTrack, onConvertToBounce, onPasteClip, onDuplicateClip, onConsolidateClips, onFlattenComp, onSetCompRegion, onClearComp, onDeselectClip, onSetTool, onSetActiveTake, onDeleteTake, countIn = null, viewScrollLeft = 0 }) {
   const laneW = Math.max(1, DAW.duration * pxPerSec);
   const phx = (playhead / DAW.duration) * laneW;
   const p = track.params;
@@ -1055,11 +1074,9 @@ function TrackRow({ track, idx, pxPerSec, ampZoom, laneH, sizeLaneH = laneH, pla
   // only move a visual "ghost" and commit the engine edit (which re-bakes t.buffer)
   // once on mouse-up, so the buffer isn't re-baked on every mousemove.
   const clipEditable = !track.lockedToZero && (track.kind === "audioIn" || track.kind === "bounce");
-  // v2.6.0 — an imported file track has no menu of its own; it gets exactly one item, the
-  // conversion that makes it clip-editable. Legacy tracks saved before `kind` existed read
-  // as file-group too (see ui-kit isFileGroupTrack), so `!track.kind` counts here as well.
-  const canConvertToBounce = !clipEditable && !track.needsAudio
-    && (track.kind === "file" || !track.kind) && !!onConvertToBounce;
+  // v2.13.2 — a file track's lane right-click opens the TRACK menu (onHeaderMenu, app.jsx),
+  // which now holds Convert to Bounce Track together with Merge / Delete. It used to open a
+  // one-item lane menu of its own (v2.6.0).
   const clipDrag = useRef(null);
   const [, bumpDrag] = useState(0);
   // clipId null = the menu was opened over empty lane space (paste target only).
@@ -1068,7 +1085,10 @@ function TrackRow({ track, idx, pxPerSec, ampZoom, laneH, sizeLaneH = laneH, pla
   // Recording Offset Cal. confirmation modal payload: { prev, next } (ms). null = hidden.
   const [calResult, setCalResult] = useState(null);
   const openClipMenu = (e, clip) => {
-    if (!clipEditable && !canConvertToBounce) return;
+    if (!clipEditable) {
+      if (onHeaderMenu) { e.preventDefault(); e.stopPropagation(); onHeaderMenu(e); }
+      return;
+    }
     e.preventDefault(); e.stopPropagation();
     // Right-clicking a clip that is part of a multi-selection must KEEP that selection,
     // otherwise the menu's Delete would silently drop to a single clip.
@@ -1079,20 +1099,13 @@ function TrackRow({ track, idx, pxPerSec, ampZoom, laneH, sizeLaneH = laneH, pla
   // where there is no clip to right-click on.
   const openLaneMenu = (e) => {
     if (tool !== "select" || p.autoOn) return;
-    if (!clipEditable && !canConvertToBounce) return;
+    if (!clipEditable && !onHeaderMenu) return;
     if (e.target.closest("[data-clip-hit]")) return; // the clip's own handler owns this
     openClipMenu(e, null);
   };
   // Recomputed per menu open (cheap, and track names/kinds change under the user).
   const copyTargets = (clipMenu && DAW.copyToTrackTargets) ? DAW.copyToTrackTargets(track.id) : [];
   const clipMenuItems = (clip) => {
-    // File track: one item only. There are no clips to act on until it is converted, and
-    // the file lane renders no clip hit-areas, so this always arrives with clip == null.
-    if (!clipEditable) return [
-      { label: "Convert to Bounce Track",
-        title: "Make this track clip-editable so its audio can be moved, trimmed, and copied onto an Audio In track. The audio itself is not changed, and Undo reverts it.",
-        onClick: () => onConvertToBounce && onConvertToBounce(track.id) },
-    ];
     if (!clip) return [
       { label: "Paste at playhead", hint: "Ctrl+V", disabled: !DAW._clipboard,
         onClick: () => onPasteClip && onPasteClip(track.id, DAW.getPlayhead()) },
@@ -1340,7 +1353,7 @@ function TrackRow({ track, idx, pxPerSec, ampZoom, laneH, sizeLaneH = laneH, pla
   return (
     <React.Fragment>
     <div style={{ display: "flex", minWidth: "min-content" }}>
-      <TrackHeader track={track} idx={idx} playbackLevel={playbackLevel} inputLevel={inputLevel} inputGr={inputGr} recordingActive={recordingActive} onParam={onParam} onRemove={onRemove} laneH={laneH} sizeLaneH={sizeLaneH} onFocusFx={onFocusFx} selected={selected} onSelect={onSelect} indent={headerIndent} onMuteAllFiles={onMuteAllFiles} onRename={onRename} />
+      <TrackHeader track={track} idx={idx} playbackLevel={playbackLevel} inputLevel={inputLevel} inputGr={inputGr} recordingActive={recordingActive} onParam={onParam} onRemove={onRemove} laneH={laneH} sizeLaneH={sizeLaneH} onFocusFx={onFocusFx} selected={selected} onSelect={onSelect} indent={headerIndent} onMuteAllFiles={onMuteAllFiles} onRename={onRename} onHeaderMenu={onHeaderMenu} />
       <div onMouseDown={(e) => { if (e.button !== 0) return; if (onSelect) onSelect(e); if (!(e.ctrlKey || e.metaKey || e.shiftKey)) laneClick(e); }}
         onContextMenu={openLaneMenu} onMouseMove={laneMouseMove} onMouseLeave={() => setHoveredClipId(null)}
         style={{ position: "relative", width: laneW, height: laneH,
@@ -1979,4 +1992,4 @@ function Ruler({ pxPerSec, playhead, onSeek, onAddTrack, onAddAudioIn }) {
   );
 }
 
-Object.assign(window, { Waveform, AutomationOverlay, TrackHeader, TrackRow, FileTrackGroupHeader, Ruler, TimeGrid, HEADER_W });
+Object.assign(window, { Waveform, AutomationOverlay, TrackHeader, TrackRow, FileTrackGroupHeader, Ruler, TimeGrid, HEADER_W, ClipContextMenu, canConvertTrackToBounce });
