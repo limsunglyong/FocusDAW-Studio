@@ -3151,26 +3151,22 @@ function HelpDialog({ onClose, standalone = false }) {
 }
 
 const RELEASE_NOTES = {
-  range: "v2.6.1 - v2.12.1",
-  date: "2026-10-01",
+  range: "v2.12.2 - v2.13.3",
+  date: "2026-12-03",
   features: [
-    "Pitch correction: drag a note in the Pitch Editor up or down to put it on the right pitch. Select several notes with Ctrl+click, Shift+click or Ctrl+A and they move together. Moved notes turn red and leave a grey bar where they were.",
-    "Apply and Revert: Apply renders your corrections into the audio while the original take is kept untouched; Revert brings the original back, and a single Ctrl+Z undoes either.",
-    "Correction presets \u2014 Natural, Tight and Hard \u2014 plus an Amount slider and a Vibrato switch, for the selected notes or the whole clip.",
-    "Key snap: notes can be set to land only on notes of the song's key, the keyboard marks those keys with a dot, and Snap all to key fixes every note in one step.",
-    "Split and Merge for notes that were cut in the wrong place, and a MIN setting (1/8, 1/16, 1/32) for how finely a take is divided into notes. Boundaries you set by hand survive a new analysis.",
-    "A redesigned Pitch Editor panel with clearer controls, a badge showing how many notes are selected, Reset next to the selection, a clip loop button and a large time readout.",
+    "Track header right-click menu: right-click a track header for Merge Tracks, Convert to Bounce Track and Delete. With several tracks selected the menu acts on all of them, and deleting them is a single Undo.",
+    "Help \u25b8 Licenses shows the app's license (GNU AGPLv3), the open-source components it includes, and links to the full license and the source code.",
+    "Help \u25b8 About: click the email address to open a new email to us in your mail app.",
   ],
   improvements: [
-    "Opening a project is much faster. Older pitch-corrected versions of a clip that nothing uses any more are no longer loaded or saved with the project, and Clean Up Unused Recordings now finds them so they can be removed.",
-    "The loading bar now covers both stages of opening a project and shows the name of the file being read.",
+    "Merge Tracks is now lossless. The bounce is a plain sum of the selected tracks, taken before Output FX and saved as 32-bit float, so it no longer clips at 0 dBFS. Output FX and the limiter are applied when you play or export.",
+    "Imported tracks keep their original sample rate while you work \u2014 a 48 kHz stem stays 48 kHz, and a merge of 48 kHz stems is 48 kHz. Export converts to the rate you choose.",
+    "Waveforms that go above 0 dBFS are drawn in full, with a red dotted line at 0 dBFS and red tips where they go over.",
   ],
   fixes: [
-    "Fixed an Audio In track occasionally going silent a few seconds after a project was opened.",
-    "Fixed tracks that finished loading late staying silent when playback was started right after opening a project.",
-    "Fixed merging clips on the timeline losing the volume set on each clip.",
-    "Fixed the Pitch Editor restarting the song from the beginning instead of stopping at the end of a clip placed at the end of the song.",
-    "Fixed Reset in the Pitch Editor's right-click menu not responding.",
+    "Fixed Merge Tracks clipping the result, applying Output FX twice, and moving the bounce 50 ms early when the song started with silence.",
+    "Fixed AIFF files failing to load, and tiny level differences in WAV files between editing and playback.",
+    "Fixed right-clicking a track header dropping a multi-track selection.",
   ],
 };
 

@@ -1,19 +1,18 @@
-## What's New in v2.12.1
+## What's New in v2.13.3
 
-### New Features — Pitch Editor
-- Drag notes up or down to correct the pitch; select several with Ctrl/Shift+click or Ctrl+A
-- Apply renders the correction while keeping the original take; Revert brings it back
-- Correction presets (Natural, Tight, Hard) with Amount and Vibrato controls
-- Key snap and Snap all to key
-- Split and Merge notes, plus a MIN setting for how finely a take is divided
-- Redesigned side panel with a selection badge, Reset, clip loop and a large time readout
+### New Features
+- Right-click a track header for Merge Tracks, Convert to Bounce Track and Delete — works on all selected tracks
+- Help ▸ Licenses shows the app's license (GNU AGPLv3) and the open-source components it includes
+- Help ▸ About: click the email address to write to us
 
 ### Improvements
-- Opening a project is much faster — unused older pitch-corrected audio is no longer loaded
+- Merge Tracks is now lossless: the bounce is a plain 32-bit float sum before Output FX, so it no longer clips at 0 dBFS
+- Imported tracks keep their original sample rate while you work (a 48 kHz stem stays 48 kHz); Export converts to the rate you choose
+- Waveforms that go above 0 dBFS are drawn in full, with a red line at 0 dBFS and red tips where they go over
 
 ### Fixes
-- Audio In track occasionally going silent after opening a project
-- Late-loading tracks staying silent when playback started right after opening
-- Merging clips losing each clip's volume
-- Pitch Editor restarting the song at the end of a clip placed at the end of the song
-- Reset in the Pitch Editor's right-click menu not responding
+- Merged tracks being clipped, having Output FX applied twice, and starting 50 ms early when the song began with silence
+- AIFF files failing to load, and tiny level differences in WAV files between editing and playback
+- Selecting several tracks and right-clicking a header no longer drops the selection
+
+FocusDAW Studio is free and open source under the GNU AGPLv3.
