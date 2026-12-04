@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   selectFiles:    ()              => ipcRenderer.invoke('select-files'),
   getPathForFile: (file)          => webUtils && webUtils.getPathForFile ? webUtils.getPathForFile(file) : (file && file.path) || '',
   readAudioFile:  (filePath)      => ipcRenderer.invoke('read-audio-file', filePath),
+  decodeAudioFloat: (srcBuf)      => ipcRenderer.invoke('decode-audio-float', srcBuf),
   writeTempAudio: (wavBuf, fileName) => ipcRenderer.invoke('write-temp-audio', wavBuf, fileName),
   saveBounceAudio: (wavBuf, projectPath, fileName, sourcePath) => ipcRenderer.invoke('save-bounce-audio', wavBuf, projectPath, fileName, sourcePath),
   saveConsolidatedAudio: (wavBuf, projectPath, fileName, sourcePath) => ipcRenderer.invoke('save-consolidated-audio', wavBuf, projectPath, fileName, sourcePath),

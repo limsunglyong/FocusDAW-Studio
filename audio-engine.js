@@ -334,6 +334,37 @@
     return ir;
   }
 
+  // ---------- DynamicsCompressorNode latency (v2.13.4) ----------
+  // Chromium's compressor delays its output by a fixed look-ahead (measured 2026-12-03:
+  // 264 samples @44.1k, 288 @48k = 6 ms) — even at ratio 1 / threshold 0 (bypass). In the
+  // offline render only vocal-strip tracks carry one, so they landed 6 ms late against every
+  // other track in Merge / Convert to Bounce / web Export. Measured, not assumed: an impulse
+  // through a fresh node, once per sample rate.
+  const _compLatencyCache = new Map();
+  async function compressorLatencySamples(sr) {
+    if (_compLatencyCache.has(sr)) return _compLatencyCache.get(sr);
+    let lat = 0;
+    try {
+      const n = Math.max(2048, Math.ceil(sr * 0.05));
+      const off = new OfflineAudioContext(1, n, sr);
+      const b = off.createBuffer(1, n, sr); b.getChannelData(0)[0] = 1;
+      const s = off.createBufferSource(); s.buffer = b;
+      const c = off.createDynamicsCompressor(); c.threshold.value = 0; c.ratio.value = 1;
+      s.connect(c); c.connect(off.destination); s.start(0);
+      const o = (await off.startRendering()).getChannelData(0);
+      let peak = 0;
+      for (let i = 0; i < o.length; i++) if (Math.abs(o[i]) > Math.abs(o[peak])) peak = i;
+      // The node scales an impulse even at ratio 1 (1.0 came out as 0.198), so judge the
+      // SHAPE, not the size: one clean delayed spike, everything else ≥ 20 dB below it.
+      const pv = Math.abs(o[peak]);
+      let rest = 0;
+      for (let i = 0; i < o.length; i++) if (i !== peak) rest = Math.max(rest, Math.abs(o[i]));
+      lat = pv > 1e-6 && rest < pv * 0.1 ? peak : 0;   // not a clean spike -> don't guess
+    } catch (e) { lat = 0; }
+    _compLatencyCache.set(sr, lat);
+    return lat;
+  }
+
   // ---------- peaks for waveform drawing -----------------------
   function computePeaks(buffer, buckets) {
     const ch = buffer.getChannelData(0);
@@ -2099,6 +2130,17 @@
       // v2.13.1 — uncompressed WAV / AIFF: our own reader (exact JUCE/ffmpeg scaling, and AIFF,
       // which Chromium cannot decode at all). Compressed formats fall through to Chromium.
       let buffer = decodePcmFile(arrayBuffer);
+      // v2.13.4 — 압축 포맷: 데스크톱에서는 ffmpeg → float32 WAV → 같은 리더.
+      //   Chromium 은 파일 레이트 디코드에서 ±1.0 으로 잘라 0 dBFS 초과분이 사라진다(클리핑 표시가 안 뜨던 원인).
+      //   네이티브 엔진도 ffmpeg 로 디코드하므로 길이·값이 두 엔진에서 같아진다. 실패 → 종전 Chromium 경로.
+      if (!buffer && typeof window !== "undefined" && window.electronAPI && window.electronAPI.decodeAudioFloat) {
+        try {
+          const wav = await window.electronAPI.decodeAudioFloat(arrayBuffer);
+          if (wav) buffer = decodePcmFile(wav);
+        } catch (e) {
+          console.warn("[decode] ffmpeg float decode failed — falling back to Chromium", String(e && e.message || e));
+        }
+      }
       const fileRate = buffer ? buffer.sampleRate : sniffSampleRate(arrayBuffer);
       if (!buffer && fileRate && fileRate !== ctx.sampleRate) {
         try {
@@ -6692,6 +6734,10 @@
       // applyKey:false (Merge Tracks → timeline bounce, v1.46.0) renders at the ORIGINAL
       // pitch, mirroring applyTempo:false above. Export leaves it unset → Vari Key applies.
       const exportSemis = options.applyKey === false ? 0 : this._exportKeyShiftSemis();
+      // v2.13.4 — measured only if some vocal strip will actually insert a compressor.
+      const needsComp = tracksForRender.some((t) => t && (t.kind === "audioIn" || t.kind === "bounce")
+        && (() => { const v = normalizeVocalFx(t.params && t.params.vocalFx); return v.enabled && v.comp.on; })());
+      const compLat = needsComp ? await compressorLatencySamples(sr) : 0;
       tracksForRender.forEach((t) => {
         if (!t || !t.buffer || t.needsAudio) return;
         const p = t.params;
@@ -6725,6 +6771,7 @@
         const vfx = normalizeVocalFx(t.params.vocalFx);
         const vocalOn = (t.kind === "audioIn" || t.kind === "bounce") && vfx.enabled && (vfx.eq.on || vfx.comp.on || vfx.hpf.on);
         let vHead = fd; // node the source feeds into (insert input, or fd if bypassed)
+        let srcLeadSec = 0; // v2.13.4 — insert latency to cancel (context seconds)
         if (vocalOn) {
           // HPF first (Noise Gate is native-only in Export too — the native engine renders it).
           const oHpf = off.createBiquadFilter();
@@ -6736,20 +6783,23 @@
             b.gain.setValueAtTime(vfx.eq.on ? (Number(vfx.eq.geq[i]) || 0) : 0, 0);
             return b;
           });
-          const oComp = off.createDynamicsCompressor();
+          // v2.13.4 — the compressor goes in ONLY when Comp is on. Its 6 ms look-ahead is
+          // there even at 1:1, so an EQ/HPF-only strip used to shift the track for nothing.
+          let vn = oEq[0]; for (let i = 1; i < oEq.length; i++) { vn.connect(oEq[i]); vn = oEq[i]; }
           if (vfx.comp.on) {
+            const oComp = off.createDynamicsCompressor();
             oComp.threshold.setValueAtTime(vfx.comp.threshold, 0);
             oComp.knee.setValueAtTime(6, 0);
             oComp.ratio.setValueAtTime(Math.max(1, vfx.comp.ratio), 0);
             oComp.attack.setValueAtTime(Math.max(0, (vfx.comp.attack || 0) / 1000), 0);
             oComp.release.setValueAtTime(Math.max(0, (vfx.comp.release || 0) / 1000), 0);
+            const oMk = off.createGain();
+            oMk.gain.setValueAtTime(Math.pow(10, (vfx.comp.makeup || 0) / 20), 0);
+            vn.connect(oComp); oComp.connect(oMk); oMk.connect(fd);
+            srcLeadSec = compLat / sr;   // start the source this much EARLIER (see src.start)
           } else {
-            oComp.threshold.setValueAtTime(0, 0); oComp.ratio.setValueAtTime(1, 0);
+            vn.connect(fd);
           }
-          const oMk = off.createGain();
-          oMk.gain.setValueAtTime(vfx.comp.on ? Math.pow(10, (vfx.comp.makeup || 0) / 20) : 1, 0);
-          let vn = oEq[0]; for (let i = 1; i < oEq.length; i++) { vn.connect(oEq[i]); vn = oEq[i]; }
-          vn.connect(oComp); oComp.connect(oMk); oMk.connect(fd);
           oHpf.connect(oEq[0]); // src -> hpf -> eq -> comp -> makeup -> fd
           vHead = oHpf;
         }
@@ -6764,7 +6814,11 @@
             : buildAutoCurve(t, 512);
           ag.gain.setValueCurveAtTime(curve, 0, renderDuration);
         }
-        src.start(0);
+        // v2.13.4 — cancel the compressor's look-ahead: begin reading the buffer srcLeadSec
+        // (context time) in, which is srcLeadSec × rate of buffer time at playbackRate rate.
+        // The skipped head is the first 6 ms of the timeline; the output then lines up with
+        // the other tracks and with the automation curve (applied after the insert).
+        src.start(0, srcLeadSec * rate);
       });
       let rendered;
       if (onProgress) {

@@ -1340,6 +1340,9 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
   const [pxPerSec, setPx] = useState(96);
   const [timeMinPx, setTimeMinPx] = useState(TIME_ZOOM_BASE_MIN);
   const [ampZoom, setAmp] = useState(1);
+  // v2.13.4 — 파형 보기 PEAK / POWER (앱 설정, 프로젝트와 무관 → localStorage)
+  const [waveView, setWaveViewState] = useState(() => localStorage.getItem("focusdaw-wave-view") === "power" ? "power" : "peak");
+  const setWaveView = (v) => { setWaveViewState(v); try { localStorage.setItem("focusdaw-wave-view", v); } catch (e) {} };
   const [fileTracksCollapsed, setFileTracksCollapsed] = useState(() => {
     try { return localStorage.getItem("focusdaw-file-tracks-collapsed") === "true"; }
     catch (e) { return false; }
@@ -4713,6 +4716,11 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
             <span style={{ fontSize: 10, color: "var(--muted)", fontWeight: 600, letterSpacing: ".06em" }}>TRACK SIZE</span>
             <Seg small value={laneH} onChange={setLaneH} options={[{ v: 68, l: "S" }, { v: 96, l: "M" }, { v: 132, l: "L" }]} />
           </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}
+            title={"Waveform view\nPEAK: sample peaks (clipping, headroom)\nPOWER: RMS level (loudness, dynamics)"}>
+            <span style={{ fontSize: 10, color: "var(--muted)", fontWeight: 600, letterSpacing: ".06em" }}>WAVE</span>
+            <Seg small value={waveView} onChange={setWaveView} options={[{ v: "peak", l: "PEAK" }, { v: "power", l: "POWER" }]} />
+          </div>
           <TimelineMinimap arrangeRef={arrangeRef} pxPerSec={pxPerSec} playhead={playhead} viewState={timelineView} setPx={setPxFromUser} timeMin={timeMinPx} onScroll={scrollArrangeTo} />
         </div>
         {/* right cluster: project tempo + actions */}
@@ -4783,7 +4791,7 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
                 // Without them the overlay rendered but every edit was a silent no-op.
                 // Plain file tracks are lockedToZero, so TrackRow's own clipEditable check
                 // keeps the overlay off them.
-                return <TrackRow key={t.id} track={t} idx={i} pxPerSec={pxPerSec} ampZoom={ampZoom} laneH={laneH}
+                return <TrackRow key={t.id} track={t} idx={i} pxPerSec={pxPerSec} ampZoom={ampZoom} waveView={waveView} laneH={laneH}
                   headerIndent={15}
                   playhead={playhead} playbackLevel={DAW.getTrackLevel(t.id)} onParam={param(t.id)} onRemove={() => removeTrack(t.id)}
                   onSeek={guardedUserSeek}
@@ -4823,7 +4831,7 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
                   label: prerollLeft.toFixed(1) + "s",
                   kind: "preroll",
                 } : null;
-                return <TrackRow key={t.id} track={t} idx={i} pxPerSec={pxPerSec} ampZoom={ampZoom} laneH={trackLaneH} sizeLaneH={laneH} countIn={countIn}
+                return <TrackRow key={t.id} track={t} idx={i} pxPerSec={pxPerSec} ampZoom={ampZoom} waveView={waveView} laneH={trackLaneH} sizeLaneH={laneH} countIn={countIn}
                   playhead={playhead} playbackLevel={DAW.getTrackLevel(t.id)}
                   inputLevel={t.kind === "audioIn" ? DAW.getInputLevel() : 0}
                   inputGr={t.kind === "audioIn" && DAW.getInputGainReduction ? DAW.getInputGainReduction() : 0}

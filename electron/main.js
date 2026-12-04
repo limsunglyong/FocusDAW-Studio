@@ -552,6 +552,39 @@ ipcMain.handle('read-audio-file', async (event, filePath) => {
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
 });
 
+// v2.13.4 — 압축 포맷(MP3·M4A·OGG·FLAC)을 float32 WAV 로 디코드해 돌려준다.
+//   Chromium decodeAudioData 는 파일 레이트 그대로 디코드할 때 ±1.0 으로 잘라 준다
+//   (이세계아이돌 MP3: ffmpeg float 피크 1.116 → Chromium 정확히 1.0). 잘리면 0 dBFS 를 넘는
+//   구간이 파형에서 평평한 선이 되고 클리핑 표시도 안 나온다. ffmpeg 는 자르지 않는다.
+//   레이트·채널은 손대지 않는다(-ar/-ac 없음) — 파일 그대로. 실패하면 null → 렌더러가 Chromium 으로.
+//   입력은 임시 파일로 준다: M4A 는 moov 가 끝에 있으면 stdin(파이프)으로 못 읽는다.
+ipcMain.handle('decode-audio-float', async (event, srcBuffer) => {
+  assertTrustedIpc(event);
+  const ff = resolveFfmpegPath();
+  if (!ff || !fs.existsSync(ff) || !srcBuffer) return null;
+  const tmpIn = tempFilePath('decode_src', 'bin');
+  try {
+    fs.writeFileSync(tmpIn, Buffer.from(srcBuffer));
+    const out = await new Promise((resolve, reject) => {
+      const chunks = []; let stderr = '';
+      const proc = spawn(ff, ['-v', 'error', '-i', tmpIn, '-vn', '-map_metadata', '-1',
+        '-c:a', 'pcm_f32le', '-f', 'wav', 'pipe:1'], { windowsHide: true });
+      proc.stdout.on('data', (c) => chunks.push(c));
+      proc.stderr.on('data', (c) => { stderr += c.toString(); });
+      proc.on('close', (code) => code === 0 ? resolve(Buffer.concat(chunks))
+        : reject(new Error(`ffmpeg exited with code ${code}: ${stderr.slice(-500).trim()}`)));
+      proc.on('error', reject);
+    });
+    if (out.length < 64) return null;
+    return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+  } catch (e) {
+    console.warn('[FocusDAW] decode-audio-float failed — renderer falls back to Chromium', e && e.message);
+    return null;
+  } finally {
+    removeFileQuietly(tmpIn);
+  }
+});
+
 // Write a temporary WAV file from raw bytes (used for demo tracks sync to native engine)
 ipcMain.handle('write-temp-audio', async (event, wavBuffer, fileName) => {
   assertTrustedIpc(event);

@@ -713,7 +713,10 @@ bool AudioEngine::decodeAndInstallTrack(const LoadJob& job)
         cmd.add("-i");      cmd.add(file.getFullPathName());
         cmd.add("-vn");                       // drop any cover-art video stream
         cmd.add("-ac");     cmd.add("2");      // stereo for the mixer
-        cmd.add("-c:a");    cmd.add("pcm_s16le");
+        // v2.13.4 — float32: s16 would clip anything above 0 dBFS that the decoder
+        // produces (MP3s routinely decode to peaks > 1.0); float keeps it, so pulling
+        // the fader down recovers those peaks — same data as the renderer's ffmpeg decode.
+        cmd.add("-c:a");    cmd.add("pcm_f32le");
         cmd.add(tempWav.getFullPathName());
         juce::ChildProcess proc;
         if (proc.start(cmd, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr))
@@ -1932,24 +1935,43 @@ void AudioEngine::exportMix(const std::string& exportId,
             // gain there in time — now as a ramp instead of a step.
             const float riseStep = 1.0f / (float)limiterLookahead;
 
+            // v2.13.4 — look-ahead latency compensation. The ring buffer reads slot
+            // (write+1) % L, i.e. the sample written L-1 samples ago, so the limiter delays
+            // the mix by exactly L-1 samples (44.1k: 351, 48k: 383, 96k: 767 — L depends on
+            // the rate, so use the variable, never a constant). Before this the file opened
+            // with L-1 samples of silence and the song's last L-1 samples were never written
+            // (measured: export 351 samples late vs the source, 168.000 s both).
+            // Now: render L-1 extra samples and drop the first L-1 outputs — same length,
+            // aligned to the timeline, nothing cut. The extra input is SILENCE, not more mix:
+            // past the song end the master fade returns to gain 1 (fadeGainAt p > total), and
+            // the tracks/automation have no meaning there — it only flushes the limiter.
+            const juce::int64 limiterLatency = (juce::int64)(limiterLookahead - 1);
+            const juce::int64 renderTotal = totalSamplesToRender + limiterLatency;
+            juce::int64 outputSkip = limiterLatency;
+
             float baseProgress = normalize ? 0.5f : 0.0f;
             float progressScale = normalize ? 0.5f : 1.0f;
 
-            while (samplesRendered < totalSamplesToRender && success) {
-                int currentBlockSize = (int)std::min((juce::int64)blockSize, totalSamplesToRender - samplesRendered);
+            while (samplesRendered < renderTotal && success) {
+                const bool inSong = samplesRendered < totalSamplesToRender;
+                // Blocks never straddle the song end: mix inside, silence after.
+                int currentBlockSize = (int)std::min((juce::int64)blockSize,
+                    (inSong ? totalSamplesToRender : renderTotal) - samplesRendered);
 
                 juce::AudioBuffer<float> blockBuffer(2, currentBlockSize);
                 blockBuffer.clear();
                 juce::AudioSourceChannelInfo info(&blockBuffer, 0, currentBlockSize);
 
-                {
-                    double phaseStart = (double)samplesRendered / (double)totalSamplesToRender;
-                    double phaseEnd = (double)(samplesRendered + currentBlockSize) / (double)totalSamplesToRender;
-                    for (auto* t : activeTracks) t->setOfflineAutomationPhase(phaseStart, phaseEnd);
-                }
+                if (inSong) {
+                    {
+                        double phaseStart = (double)samplesRendered / (double)totalSamplesToRender;
+                        double phaseEnd = (double)(samplesRendered + currentBlockSize) / (double)totalSamplesToRender;
+                        for (auto* t : activeTracks) t->setOfflineAutomationPhase(phaseStart, phaseEnd);
+                    }
 
-                if (masterEffectsSource) {
-                    masterEffectsSource->getNextAudioBlock(info);
+                    if (masterEffectsSource) {
+                        masterEffectsSource->getNextAudioBlock(info);
+                    }
                 }
 
                 float* outL = blockBuffer.getWritePointer(0);
@@ -2008,14 +2030,18 @@ void AudioEngine::exportMix(const std::string& exportId,
                     limitWriteIdx = (limitWriteIdx + 1) % limiterLookahead;
                 }
 
-                if (!writer->writeFromAudioSampleBuffer(blockBuffer, 0, currentBlockSize)) {
+                // Drop the first limiterLatency outputs (the look-ahead fill, all silence).
+                const int skip = (int)std::min((juce::int64)currentBlockSize, outputSkip);
+                outputSkip -= skip;
+                if (currentBlockSize - skip > 0
+                    && !writer->writeFromAudioSampleBuffer(blockBuffer, skip, currentBlockSize - skip)) {
                     success = false;
                     errorMsg = "Disk write failed during export.";
                     break;
                 }
 
                 samplesRendered += currentBlockSize;
-                progressCallback(baseProgress + ((float)samplesRendered / (float)totalSamplesToRender) * progressScale);
+                progressCallback(baseProgress + ((float)samplesRendered / (float)renderTotal) * progressScale);
             }
         }
     }

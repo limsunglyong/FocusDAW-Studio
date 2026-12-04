@@ -30,8 +30,38 @@ function choosePeaks(track, pxPerSec) {
   return track.peaks || [];
 }
 
+// v2.13.4 — POWER 보기용 버킷별 평균 제곱(mean square). 피크 배열과 **같은 버킷 경계**
+//   (computePeaks: block = floor(len / nb))로 버퍼에서 한 번 계산해 피크 배열을 키로 캐시한다.
+//   피크 배열은 오디오가 바뀔 때마다 새 객체로 교체되므로 키가 곧 무효화 신호다. 같은 배열을
+//   제자리에서 고치는 경로에 대비해 buffer·audioRev 도 확인한다. 좌우 채널 평균(피크는 ch0 만).
+const _powerCache = new WeakMap();
+function powerFor(track, peaks) {
+  const buf = track && track.buffer;
+  const nb = peaks ? Math.floor(peaks.length / 2) : 0;
+  if (!buf || !nb || typeof peaks !== "object") return null;
+  const hit = _powerCache.get(peaks);
+  if (hit && hit.buffer === buf && hit.rev === track.audioRev) return hit.ms;
+  const len = buf.length, block = Math.floor(len / nb);
+  const chs = [];
+  for (let c = 0; c < Math.min(2, buf.numberOfChannels); c++) chs.push(buf.getChannelData(c));
+  const ms = new Float32Array(nb);
+  if (block > 0 && chs.length) {
+    for (let b = 0; b < nb; b++) {
+      const s = b * block, e = Math.min(s + block, len);
+      let sum = 0;
+      for (const ch of chs) for (let i = s; i < e; i++) sum += ch[i] * ch[i];
+      ms[b] = e > s ? sum / ((e - s) * chs.length) : 0;
+    }
+  }
+  _powerCache.set(peaks, { buffer: buf, rev: track.audioRev, ms });
+  return ms;
+}
+
 /* ---------- waveform canvas ---------- */
-function Waveform({ track, clips, pxPerSec, ampZoom, height, volume = 1, normalizeToPeak = false }) {
+// waveView: "peak"(기본 — 샘플 피크, 클리핑·헤드룸) | "power"(RMS×√2 — 음량감·다이내믹스).
+//   POWER 의 √2: 풀스케일 사인파가 PEAK 와 같은 높이로 차게 하는 사인 등가 RMS. 정규화는 하지 않는다 —
+//   트랙끼리·볼륨 노브와의 크기 관계를 PEAK 와 똑같이 지킨다(MyEdit 류의 "자기 최대에 맞춰 늘리기"와 다름).
+function Waveform({ track, clips, pxPerSec, ampZoom, height, volume = 1, normalizeToPeak = false, waveView = "peak" }) {
   const ref = useRef(null);
   const isVisibleRef = useRef(true);   // shared between observer and draw effects
   const scheduleRef  = useRef(null);   // latest schedule fn, for observer to trigger redraw
@@ -61,6 +91,7 @@ function Waveform({ track, clips, pxPerSec, ampZoom, height, volume = 1, normali
     const nb = peaks.length / 2;
     const bufDur = track.buffer ? track.buffer.duration : 0;
     const clipArr = clips || [{ start: 0, end: bufDur, offset: 0, params: null }];
+    const powMs = waveView === "power" && !normalizeToPeak ? powerFor(track, peaks) : null;
     let raf = null;
 
     const draw = () => {
@@ -225,6 +256,7 @@ function Waveform({ track, clips, pxPerSec, ampZoom, height, volume = 1, normali
         const cols = x1 - x0 + 1;
         const colMin = new Float32Array(cols);
         const colMax = new Float32Array(cols);
+        const colPow = powMs ? new Float32Array(cols) : null;
         const bucketAt = (timelinePx) => {
           const clipPx = timelinePx - clipStartX;
           // Baked tracks (전략 B) store audio TIMELINE-indexed, so sample peaks by
@@ -248,16 +280,30 @@ function Waveform({ track, clips, pxPerSec, ampZoom, height, volume = 1, normali
           }
           colMin[x - x0] = mn;
           colMax[x - x0] = mx;
+          if (colPow) {
+            // 열이 덮는 버킷들의 평균 제곱 → RMS (버킷 길이가 같으니 단순 평균이 정확하다)
+            let s = 0;
+            for (let b = b0; b < b1; b++) s += powMs[b];
+            colPow[x - x0] = Math.sqrt(s / (b1 - b0)) * Math.SQRT2;
+          }
         }
 
-        c2d.fillStyle = track.color + (loopRec ? "08" : track.recording ? "12" : "33");
+        // v2.13.4 — 채운 파형 + 옅은 테두리(Cubase·Pro Tools 식). 예전엔 속을 20% 로만 칠하고
+        //   테두리를 85% 로 그어, 피크가 천장에 붙은 마스터링 곡에서 테두리가 수평선으로 도드라져
+        //   "잘린 것처럼" 보였다(이세계아이돌 MP3 비교 2026-12-03). 녹음 중 흐리게 하는 단계는 그대로.
+        c2d.fillStyle = track.color + (loopRec ? "10" : track.recording ? "24" : "a6");
         c2d.strokeStyle = track.color;
         c2d.lineWidth = 1;
         c2d.beginPath();
-        for (let x = x0; x <= x1; x++) c2d.lineTo(x, mid - colMax[x - x0] * mid * peakScale);
-        for (let x = x1; x >= x0; x--) c2d.lineTo(x, mid - colMin[x - x0] * mid * peakScale);
+        if (colPow) {
+          for (let x = x0; x <= x1; x++) c2d.lineTo(x, mid - colPow[x - x0] * mid * peakScale);
+          for (let x = x1; x >= x0; x--) c2d.lineTo(x, mid + colPow[x - x0] * mid * peakScale);
+        } else {
+          for (let x = x0; x <= x1; x++) c2d.lineTo(x, mid - colMax[x - x0] * mid * peakScale);
+          for (let x = x1; x >= x0; x--) c2d.lineTo(x, mid - colMin[x - x0] * mid * peakScale);
+        }
         c2d.closePath(); c2d.fill();
-        c2d.globalAlpha = loopRec ? .12 : track.recording ? .22 : .85; c2d.stroke(); c2d.globalAlpha = 1;
+        c2d.globalAlpha = loopRec ? .12 : track.recording ? .22 : .5; c2d.stroke(); c2d.globalAlpha = 1;
 
         // clipping indicator: peak × volume > 1.0 (ampZoom 무관, 신호 레벨만 판정)
         // v2.12.2 — 게이트를 volume 만으로 두면 안 된다. Merge bounce(float WAV)는 볼륨 1.0
@@ -322,7 +368,7 @@ function Waveform({ track, clips, pxPerSec, ampZoom, height, volume = 1, normali
       window.removeEventListener("resize", schedule);
     };
   }, [pxPerSec, ampZoom, height, laneW, track, clips, track.audioRev, track.recording,
-      track._recordingPeaks && track._recordingPeaks.length, volume, normalizeToPeak]);
+      track._recordingPeaks && track._recordingPeaks.length, volume, normalizeToPeak, waveView]);
   return <canvas ref={ref} style={{ position: "absolute", top: 0, height, display: "block" }} />;
 }
 
@@ -1049,7 +1095,7 @@ function RecordingOffsetCalModal({ prev, next, recOff, moveMs, onClose }) {
   );
 }
 
-function TrackRow({ track, idx, pxPerSec, ampZoom, laneH, sizeLaneH = laneH, playhead, playbackLevel, inputLevel = 0, inputGr = 0, recordingActive = false, onParam, onRemove, onSeek, tool, onSplit, onJoin, onBeforeChange, onFocusFx, selected = false, onSelect, headerIndent = 0, onMuteAllFiles, onRename, onHeaderMenu, selectedClipId = null, selectedClipIds = EMPTY_CLIP_IDS, nudge = null, onSelectClip, onMoveClip, onMoveClips, onTrimStart, onTrimEnd, onSetClipGain, onDeleteClip, onCopyClip, onCopyClipToTrack, onConvertToBounce, onPasteClip, onDuplicateClip, onConsolidateClips, onFlattenComp, onSetCompRegion, onClearComp, onDeselectClip, onSetTool, onSetActiveTake, onDeleteTake, countIn = null, viewScrollLeft = 0 }) {
+function TrackRow({ track, idx, pxPerSec, ampZoom, waveView = "peak", laneH, sizeLaneH = laneH, playhead, playbackLevel, inputLevel = 0, inputGr = 0, recordingActive = false, onParam, onRemove, onSeek, tool, onSplit, onJoin, onBeforeChange, onFocusFx, selected = false, onSelect, headerIndent = 0, onMuteAllFiles, onRename, onHeaderMenu, selectedClipId = null, selectedClipIds = EMPTY_CLIP_IDS, nudge = null, onSelectClip, onMoveClip, onMoveClips, onTrimStart, onTrimEnd, onSetClipGain, onDeleteClip, onCopyClip, onCopyClipToTrack, onConvertToBounce, onPasteClip, onDuplicateClip, onConsolidateClips, onFlattenComp, onSetCompRegion, onClearComp, onDeselectClip, onSetTool, onSetActiveTake, onDeleteTake, countIn = null, viewScrollLeft = 0 }) {
   const laneW = Math.max(1, DAW.duration * pxPerSec);
   const phx = (playhead / DAW.duration) * laneW;
   const p = track.params;
@@ -1368,7 +1414,7 @@ function TrackRow({ track, idx, pxPerSec, ampZoom, laneH, sizeLaneH = laneH, pla
           isolation: "isolate",
           borderBottom: "1px solid var(--line)", overflow: "hidden", cursor: toolCursor }}>
         <TimeGrid pxPerSec={pxPerSec} height={laneH} />
-        <Waveform track={track} clips={activeClips} pxPerSec={pxPerSec} ampZoom={ampZoom} height={laneH} volume={track.params.volume} />
+        <Waveform track={track} clips={activeClips} pxPerSec={pxPerSec} ampZoom={ampZoom} height={laneH} volume={track.params.volume} waveView={waveView} />
         {p.autoOn && <AutomationOverlay track={track} pxPerSec={pxPerSec} height={laneH} onBeforeChange={onBeforeChange} />}
         {/* Take Lanes expander — only when this Audio In track actually holds Takes. The lane's
             own overflow:hidden traps position:sticky inside it, so instead we pin the badge to
@@ -1638,7 +1684,7 @@ function TrackRow({ track, idx, pxPerSec, ampZoom, laneH, sizeLaneH = laneH, pla
           </div>
         )}
         <TakeLaneRow take={tk} trackId={track.id} laneW={laneW} laneH={takeLaneH}
-          pxPerSec={pxPerSec} ampZoom={ampZoom} playhead={playhead}
+          pxPerSec={pxPerSec} ampZoom={ampZoom} waveView={waveView} playhead={playhead}
           comp={comp} compActive={compSplit}
           onActivate={() => { if (!tk.active && onSetActiveTake) onSetActiveTake(track.id, tk.id); }}
           onCompRegion={(start, end) => onSetCompRegion && onSetCompRegion(track.id, start, end, tk.id)}
@@ -1691,7 +1737,7 @@ function TrackRow({ track, idx, pxPerSec, ampZoom, laneH, sizeLaneH = laneH, pla
    Renders an inactive/active Take's waveform on its own row under the track. The Take's
    audio is NOT in the track's baked buffer (only the active one is), so it draws from a
    pseudo-track built on the SOURCE raw buffer + peaks (tk.render) sampled by clip.offset. */
-function TakeLaneRow({ take, trackId, laneW, laneH, pxPerSec, ampZoom, playhead, comp = null, compActive = false, onActivate, onCompRegion, onDelete }) {
+function TakeLaneRow({ take, trackId, laneW, laneH, pxPerSec, ampZoom, waveView = "peak", playhead, comp = null, compActive = false, onActivate, onCompRegion, onDelete }) {
   const phx = (playhead / Math.max(0.001, DAW.duration)) * laneW;
   const active = take.active;
   const laneRef = useRef(null);
@@ -1760,7 +1806,7 @@ function TakeLaneRow({ take, trackId, laneW, laneH, pxPerSec, ampZoom, playhead,
         onMouseDown={onDown}>
         <TimeGrid pxPerSec={pxPerSec} height={laneH} />
         {take.render && <Waveform track={take.render} clips={take.clips} pxPerSec={pxPerSec}
-          ampZoom={ampZoom} height={laneH} volume={1} />}
+          ampZoom={ampZoom} height={laneH} volume={1} waveView={waveView} />}
         {/* When a comp is active, dim the whole lane and cut holes over the regions this take
             supplies — those read at full brightness so the comp is visible at a glance. */}
         {compActive
