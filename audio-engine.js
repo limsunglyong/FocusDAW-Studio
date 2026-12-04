@@ -3498,7 +3498,10 @@
     },
 
     splitClip(trackId, clipId, atSec) {
-      const t = this.tracks.find(x => x.id === trackId); if (!t) return;
+      // v2.13.5 — clip editing is Audio In / Bounce only (v1.21.0 design: stems stay
+      // read-only). Every other clip edit checked this; split and join did not, so the
+      // C / J tools cut plain file tracks (사용자 보고 2026-12-04).
+      const t = this.tracks.find(x => x.id === trackId); if (!this._clipEditable(t)) return;
       const ci = t.clips.findIndex(c => c.id === clipId); if (ci < 0) return;
       const clip = t.clips[ci];
       if (atSec <= clip.start + 0.01 || atSec >= clip.end - 0.01) return;
@@ -3572,6 +3575,26 @@
         plan[i].right = { mode: "xfade", L, ext: useTail };
         plan[i + 1].left = { mode: "xfade", L, ext: useHead };
       }
+      // v2.13.5 — live bake: a left edge that meets silence fades in BEFORE the clip, over
+      // the source's own handle, instead of over the clip's first 4 ms. With both micro-fades
+      // inside their clips, continuous audio split across two TRACKS (A ends at T, B starts
+      // at T) dipped to ~3 % for 8 ms — fade-out [T-4,T] then fade-in [T,T+4] — heard as a
+      // dropout in playback and in Merge alike (T-2.13.5-2, 2026-12-04). Now both fades
+      // share [T-4,T] as complementary linear ramps, so identical audio sums to exactly 1,
+      // and a clip on its own keeps its attack. Needs ≥ micro samples of handle before the
+      // clip and of room on the timeline (silence on this track, not the previous clip);
+      // otherwise the old inside fade stays. Fade-outs stay inside — that half is unchanged.
+      if (outer === "micro") {
+        const micro = Math.floor(this._MICRO_FADE * sr);
+        for (let i = 0; i < descs.length; i++) {
+          if (plan[i].left.mode !== "micro" || micro <= 0) continue;
+          const d = descs[i];
+          const prevEnd = i > 0 ? descs[i - 1].dstStart + descs[i - 1].n : 0;
+          if (d.srcStart >= micro && d.dstStart - micro >= prevEnd && d.n >= micro) {
+            plan[i].left = { mode: "pre", ext: micro };
+          }
+        }
+      }
       return plan;
     },
 
@@ -3584,7 +3607,7 @@
       const HALF_PI = Math.PI / 2;
       for (let i = 0; i < descs.length; i++) {
         const d = descs[i], p = plan[i];
-        const extL = p.left.mode === "xfade" ? p.left.ext : 0;
+        const extL = (p.left.mode === "xfade" || p.left.mode === "pre") ? p.left.ext : 0;
         const extR = p.right.mode === "xfade" ? p.right.ext : 0;
         const total = extL + d.n + extR;
         const s0 = d.srcStart - extL;
@@ -3599,6 +3622,7 @@
             let g = d.gain;
             if (p.left.mode === "xfade") { if (j < p.left.L) g *= Math.sin((j / p.left.L) * HALF_PI); }
             else if (p.left.mode === "micro" && microN > 0 && j < microN) g *= j / microN;
+            else if (p.left.mode === "pre" && j < p.left.ext) g *= j / p.left.ext;   // v2.13.5
             if (p.right.mode === "xfade") {
               const rs = total - p.right.L;
               if (j >= rs) g *= Math.cos(((j - rs) / p.right.L) * HALF_PI);
@@ -4929,6 +4953,7 @@
     canConsolidateClips(trackId, clipIds) {
       const t = this.tracks.find(x => x.id === trackId);
       if (!t) return { ok: false, reason: "track" };
+      if (!this._clipEditable(t)) return { ok: false, reason: "locked" };   // v2.13.5 — see splitClip
       const ids = Array.isArray(clipIds) ? clipIds : [];
       const picked = t.clips.filter(c => ids.includes(c.id) && (c.duration || 0) > 0)
         .sort((a, b) => (a.start || 0) - (b.start || 0));
@@ -6002,7 +6027,14 @@
       for (let i = 0; i < n; i++) {
         const pos = (i / (n - 1)) * dur;
         const clip = liveClips.find(c => pos >= c.start && pos < c.end);
-        if (!clip) { curve[i] = 0.0001; continue; }
+        // v2.13.5 — outside every clip, HOLD the level instead of dropping to 0.0001.
+        // The buffer is already silent there (baked layout: gaps are zeros; trivial layout:
+        // past the buffer end), so the gap needs no gain of its own — and a coarse curve
+        // (Merge: 512 points over the whole song, ~118 ms apart on a 60 s song) ramped from
+        // the clip's level down to 0.0001 ACROSS the clip edge, fading real audio for up to
+        // one point spacing on each side. Two tracks meeting at a seam both faded: the Merge
+        // bounce dipped to ~4 % at the join (measured, test4444, 2026-12-04).
+        if (!clip) { curve[i] = NaN; continue; }
         const clipDur = (clip.end - clip.start) || 1e-6;
         const localT = (pos - clip.start) / clipDur;
         let v = (clip.params && clip.params.volume !== undefined) ? clip.params.volume : 1;
@@ -6010,6 +6042,11 @@
         if (sampler) v *= sampler(localT);
         curve[i] = Math.max(0.0001, v);
       }
+      // Fill the gaps: previous clip's level, or the next one's before the first clip.
+      let last = NaN;
+      for (let i = 0; i < n; i++) { if (Number.isNaN(curve[i])) curve[i] = last; else last = curve[i]; }
+      let next = 1;
+      for (let i = n - 1; i >= 0; i--) { if (Number.isNaN(curve[i])) curve[i] = next; else next = curve[i]; }
       return curve;
     },
 
@@ -6774,18 +6811,30 @@
         let srcLeadSec = 0; // v2.13.4 — insert latency to cancel (context seconds)
         if (vocalOn) {
           // HPF first (Noise Gate is native-only in Export too — the native engine renders it).
-          const oHpf = off.createBiquadFilter();
-          oHpf.type = "highpass"; oHpf.Q.value = 0.707;
-          oHpf.frequency.setValueAtTime(vfx.hpf.on ? Math.max(20, Math.min(Number(vfx.hpf.freq) || 90, 400)) : 10, 0);
-          const oEq = EQ_FREQS.map((f, i) => {
-            const b = off.createBiquadFilter();
-            b.type = "peaking"; b.frequency.value = f; b.Q.value = 1.1;
-            b.gain.setValueAtTime(vfx.eq.on ? (Number(vfx.eq.geq[i]) || 0) : 0, 0);
-            return b;
-          });
+          // v2.13.5 — each stage goes in ONLY when it is on, like the native strip
+          // (AudioEngine.h: `if (vocalHpfOn)` …). An "off" HPF used to stay in the graph as a
+          // 10 Hz high-pass: inaudible, but it rotates the bass phase — a Comp-only 1:1 Merge
+          // nulled at just −18 dB against its source (88 % of the residual at 40–80 Hz,
+          // the 10 Hz HPF signature; T-2.13.4-4, 2026-12-04). Merge must equal playback.
+          const stages = [];
+          if (vfx.hpf.on) {
+            const oHpf = off.createBiquadFilter();
+            oHpf.type = "highpass"; oHpf.Q.value = 0.707;
+            oHpf.frequency.setValueAtTime(Math.max(20, Math.min(Number(vfx.hpf.freq) || 90, 400)), 0);
+            stages.push([oHpf, oHpf]);
+          }
+          if (vfx.eq.on) {
+            const oEq = EQ_FREQS.map((f, i) => {
+              const b = off.createBiquadFilter();
+              b.type = "peaking"; b.frequency.value = f; b.Q.value = 1.1;
+              b.gain.setValueAtTime(Number(vfx.eq.geq[i]) || 0, 0);
+              return b;
+            });
+            for (let i = 1; i < oEq.length; i++) oEq[i - 1].connect(oEq[i]);
+            stages.push([oEq[0], oEq[oEq.length - 1]]);
+          }
           // v2.13.4 — the compressor goes in ONLY when Comp is on. Its 6 ms look-ahead is
           // there even at 1:1, so an EQ/HPF-only strip used to shift the track for nothing.
-          let vn = oEq[0]; for (let i = 1; i < oEq.length; i++) { vn.connect(oEq[i]); vn = oEq[i]; }
           if (vfx.comp.on) {
             const oComp = off.createDynamicsCompressor();
             oComp.threshold.setValueAtTime(vfx.comp.threshold, 0);
@@ -6795,13 +6844,14 @@
             oComp.release.setValueAtTime(Math.max(0, (vfx.comp.release || 0) / 1000), 0);
             const oMk = off.createGain();
             oMk.gain.setValueAtTime(Math.pow(10, (vfx.comp.makeup || 0) / 20), 0);
-            vn.connect(oComp); oComp.connect(oMk); oMk.connect(fd);
+            oComp.connect(oMk);
+            stages.push([oComp, oMk]);
             srcLeadSec = compLat / sr;   // start the source this much EARLIER (see src.start)
-          } else {
-            vn.connect(fd);
           }
-          oHpf.connect(oEq[0]); // src -> hpf -> eq -> comp -> makeup -> fd
-          vHead = oHpf;
+          // src -> [hpf] -> [eq] -> [comp -> makeup] -> fd   (vocalOn guarantees ≥ 1 stage)
+          for (let i = 1; i < stages.length; i++) stages[i - 1][1].connect(stages[i][0]);
+          stages[stages.length - 1][1].connect(fd);
+          vHead = stages[0][0];
         }
         src.connect(vHead); fd.connect(ag); ag.connect(pn);
         pn.connect(mBus); pn.connect(rs); rs.connect(conv);

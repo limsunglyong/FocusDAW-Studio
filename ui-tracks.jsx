@@ -1367,8 +1367,11 @@ function TrackRow({ track, idx, pxPerSec, ampZoom, waveView = "peak", laneH, siz
   };
   const clipAtSec = (sec) => visibleClips().find(c => sec >= c.start && sec < c.end) || null;
 
+  // v2.13.5 — the Split (C) / Join (J) tools act on clip-editable tracks only, like move,
+  // trim and the clip menu. On a plain file track they fall back to a normal seek click.
+  const clipTool = clipEditable && (tool === 'scissors' || tool === 'join') ? tool : null;
   const laneMouseMove = (e) => {
-    if (tool !== 'scissors' && tool !== 'join') { setHoveredClipId(null); return; }
+    if (!clipTool) { setHoveredClipId(null); return; }
     const r = e.currentTarget.getBoundingClientRect();
     const sec = ((e.clientX - r.left) / laneW) * DAW.duration;
     const clip = clipAtSec(sec);
@@ -1380,12 +1383,12 @@ function TrackRow({ track, idx, pxPerSec, ampZoom, waveView = "peak", laneH, siz
     const r = e.currentTarget.getBoundingClientRect();
     const sec = ((e.clientX - r.left) / laneW) * DAW.duration;
 
-    if (tool === 'scissors') {
+    if (clipTool === 'scissors') {
       const clip = clipAtSec(sec);
       if (clip) onSplit(track.id, clip.id, sec);
       return;
     }
-    if (tool === 'join') {
+    if (clipTool === 'join') {
       const clip = clipAtSec(sec);
       const pair = clip ? joinPairForClip(clip.id) : null;   // same helper as the highlight
       if (pair && onJoin) onJoin(track.id, pair[0].id, pair[1].id);
@@ -1394,7 +1397,7 @@ function TrackRow({ track, idx, pxPerSec, ampZoom, waveView = "peak", laneH, siz
     onSeek(sec);
   };
 
-  const toolCursor = tool === 'scissors' ? 'crosshair' : tool === 'join' ? 'cell' : 'text';
+  const toolCursor = clipTool === 'scissors' ? 'crosshair' : clipTool === 'join' ? 'cell' : 'text';
 
   return (
     <React.Fragment>
