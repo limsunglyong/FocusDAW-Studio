@@ -322,11 +322,13 @@ function SleekSlider({ value, min = 0, max = 1, step = 0.01, onChange, onBeforeC
 }
 
 // Dropdown that switches the Advanced Effect window between its modules
-// (Spatial Field / Ambience). `current` is the module shown in this window.
+// `current` is the module shown in this window.
+// v2.13.7 — same order and names as the main menu ▸ Advanced Effects (app.jsx advancedItems):
+// it used to read "Spatial Field · Ambience · Equalizer" (사용자 요청 2026-12-04).
 const ADVANCED_VIEWS = [
-  { key: "pan", label: "Spatial Field" },
   { key: "ambience", label: "Ambience" },
-  { key: "eq", label: "Equalizer" },
+  { key: "pan", label: "Auto Panning" },
+  { key: "eq", label: "Equalizer Setup" },
 ];
 function AdvancedViewMenu({ current }) {
   const [open, setOpen] = useState(false);

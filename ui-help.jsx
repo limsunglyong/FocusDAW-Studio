@@ -458,17 +458,18 @@ function HelpDialog({ onClose, standalone = false }) {
                       <tr><th className="manual-th">③ Undo / Redo</th><td className="manual-td">실행 취소와 다시 실행입니다(<kbd className="manual-kbd">Ctrl</kbd>+<kbd className="manual-kbd">Z</kbd> / <kbd className="manual-kbd">Ctrl</kbd>+<kbd className="manual-kbd">Y</kbd>).</td></tr>
                       <tr><th className="manual-th">④ TIME 줌</th><td className="manual-td">타임라인의 가로(시간축) 확대·축소입니다.</td></tr>
                       <tr><th className="manual-th">⑤ AMP 줌</th><td className="manual-td">파형의 표시 높이(보기 배율)입니다. 실제 볼륨은 바뀌지 않습니다.</td></tr>
-                      <tr><th className="manual-th">⑥ TRACK SIZE</th><td className="manual-td">트랙 행 높이를 <strong>S · M · L</strong> 중에서 고릅니다. 크기에 따라 헤더에 보이는 컨트롤 수가 달라집니다. 오른쪽 <strong>WAVE</strong>는 파형 보기 방식입니다. <strong>PEAK</strong>(기본)는 샘플 피크를 그려 클리핑·헤드룸을 확인할 때 쓰고, <strong>POWER</strong>는 RMS(평균 에너지)를 그려 곡의 강약·압축 정도를 볼 때 씁니다. 두 보기 모두 크기를 늘려 맞추지 않으므로 트랙끼리의 레벨 비교가 그대로 유지되며, 0 dBFS를 넘는 부분의 빨간 표시는 두 보기에 모두 나옵니다.</td></tr>
-                      <tr><th className="manual-th">⑦ 타임라인 미니맵</th><td className="manual-td">곡 전체에서 현재 보고 있는 구간을 보여 줍니다. 클릭·드래그로 빠르게 이동합니다.</td></tr>
-                      <tr><th className="manual-th">⑧ BPM 표시기</th><td className="manual-td">앞은 프로젝트 BPM, 뒤는 재생 BPM입니다. 클릭하면 BPM 설정 패널이 열립니다(<strong>6장</strong>).</td></tr>
-                      <tr><th className="manual-th">⑨ Vari BPM 스위치</th><td className="manual-td">켜야 재생 BPM으로 실제 재생 속도가 바뀝니다(기본 꺼짐).</td></tr>
-                      <tr><th className="manual-th">⑩ Key 표시기</th><td className="manual-td">감지·지정된 원곡 키와 이조된 재생 키를 표시합니다. 클릭하면 Key 패널이 열립니다(<strong>7장</strong>).</td></tr>
-                      <tr><th className="manual-th">⑪ Vari Key 스위치</th><td className="manual-td">켜야 지정한 반음 오프셋이 실시간 재생에 적용됩니다(기본 꺼짐).</td></tr>
-                      <tr><th className="manual-th">⑫ Mixer</th><td className="manual-td">별도 창의 믹서 콘솔을 엽니다(<kbd className="manual-kbd">F3</kbd>).</td></tr>
-                      <tr><th className="manual-th">⑬ Export</th><td className="manual-td">믹스다운 내보내기 창을 엽니다(<strong>12장</strong>).</td></tr>
-                      <tr><th className="manual-th">⑭ 트랜스포트</th><td className="manual-td">처음으로 · 정지 · 재생/일시정지 · <strong>Repeat</strong> · <strong>메트로놈</strong> · <strong>프리롤</strong> · <strong>Punch</strong> · <strong>Record</strong> 버튼입니다(<strong>4장 · 5장</strong>).</td></tr>
-                      <tr><th className="manual-th">⑮ 시간 표시</th><td className="manual-td">현재 재생 위치와 프로젝트 전체 길이입니다.</td></tr>
-                      <tr><th className="manual-th">⑯ 프로젝트 이름</th><td className="manual-td">클릭하면 그 자리에서 이름을 고칠 수 있습니다. 창 아래 상태 표시줄에도 같은 이름이 나옵니다.</td></tr>
+                      <tr><th className="manual-th">⑥ TRACK SIZE</th><td className="manual-td">트랙 행 높이를 <strong>S · M · L</strong> 중에서 고릅니다. 크기에 따라 헤더에 보이는 컨트롤 수가 달라집니다.</td></tr>
+                      <tr><th className="manual-th">⑦ WAVE</th><td className="manual-td">파형 보기 방식입니다. <strong>PEAK</strong>(기본)는 샘플 피크를 그려 클리핑·헤드룸을 확인할 때 쓰고, <strong>POWER</strong>는 RMS(평균 에너지)를 그려 곡의 강약·압축 정도를 볼 때 씁니다. 두 보기 모두 크기를 늘려 맞추지 않으므로 트랙끼리의 레벨 비교가 그대로 유지되며, 0 dBFS를 넘는 부분의 빨간 표시는 두 보기에 모두 나옵니다.</td></tr>
+                      <tr><th className="manual-th">⑧ 타임라인 미니맵</th><td className="manual-td">곡 전체에서 현재 보고 있는 구간을 보여 줍니다. 클릭·드래그로 빠르게 이동합니다.</td></tr>
+                      <tr><th className="manual-th">⑨ BPM 표시기</th><td className="manual-td">앞은 프로젝트 BPM, 뒤는 재생 BPM입니다. 클릭하면 BPM 설정 패널이 열립니다(<strong>6장</strong>).</td></tr>
+                      <tr><th className="manual-th">⑩ Vari BPM 스위치</th><td className="manual-td">켜야 재생 BPM으로 실제 재생 속도가 바뀝니다(기본 꺼짐).</td></tr>
+                      <tr><th className="manual-th">⑪ Key 표시기</th><td className="manual-td">감지·지정된 원곡 키와 이조된 재생 키를 표시합니다. 클릭하면 Key 패널이 열립니다(<strong>7장</strong>).</td></tr>
+                      <tr><th className="manual-th">⑫ Vari Key 스위치</th><td className="manual-td">켜야 지정한 반음 오프셋이 실시간 재생에 적용됩니다(기본 꺼짐).</td></tr>
+                      <tr><th className="manual-th">⑬ Mixer</th><td className="manual-td">별도 창의 믹서 콘솔을 엽니다(<kbd className="manual-kbd">F3</kbd>).</td></tr>
+                      <tr><th className="manual-th">⑭ Export</th><td className="manual-td">믹스다운 내보내기 창을 엽니다(<strong>12장</strong>).</td></tr>
+                      <tr><th className="manual-th">⑮ 트랜스포트</th><td className="manual-td">처음으로 · 정지 · 재생/일시정지 · <strong>Repeat</strong> · <strong>메트로놈</strong> · <strong>프리롤</strong> · <strong>Punch</strong> · <strong>Record</strong> 버튼입니다(<strong>4장 · 5장</strong>).</td></tr>
+                      <tr><th className="manual-th">⑯ 시간 표시</th><td className="manual-td">현재 재생 위치와 프로젝트 전체 길이입니다.</td></tr>
+                      <tr><th className="manual-th">⑰ 프로젝트 이름</th><td className="manual-td">클릭하면 그 자리에서 이름을 고칠 수 있습니다. 창 아래 상태 표시줄에도 같은 이름이 나옵니다.</td></tr>
                     </tbody>
                   </table>
 
@@ -511,6 +512,15 @@ function HelpDialog({ onClose, standalone = false }) {
                   <div className="manual-figure">
                     <img src="manual/screens-v2/01-09-track-size-l.png" alt="트랙 사이즈 L" className="manual-img" />
                     <div className="manual-figcaption">트랙 크기 <strong>L</strong> — 오토메이션 Curve와 녹음 컨트롤까지 모두 펼쳐집니다.</div>
+                  </div>
+                  <p className="manual-p">같은 곡을 <strong>WAVE</strong>의 두 보기로 비교한 그림입니다.</p>
+                  <div className="manual-figure">
+                    <img src="manual/screens-v2/01-11a-wave-peak.png" alt="WAVE PEAK 보기" className="manual-img" />
+                    <div className="manual-figcaption"><strong>PEAK</strong> — 샘플 피크를 그립니다. 0 dBFS를 넘는 곳(두 번째 트랙)이 빨간 점선 밖으로 빨갛게 표시되어 클리핑·헤드룸을 확인하기 좋습니다.</div>
+                  </div>
+                  <div className="manual-figure">
+                    <img src="manual/screens-v2/01-11b-wave-power.png" alt="WAVE POWER 보기" className="manual-img" />
+                    <div className="manual-figcaption"><strong>POWER</strong> — 같은 곡의 RMS(평균 에너지)입니다. 소리의 실제 크기 변화와 압축 정도가 드러나고, 0 dBFS를 넘는 곳의 빨간 표시는 그대로 나옵니다.</div>
                   </div>
 
                   <h3 className="manual-h3">파일 트랙 그룹 접기</h3>
@@ -569,17 +579,18 @@ function HelpDialog({ onClose, standalone = false }) {
                       <tr><th className="manual-th">③ Undo / Redo</th><td className="manual-td">Undo and redo (<kbd className="manual-kbd">Ctrl</kbd>+<kbd className="manual-kbd">Z</kbd> / <kbd className="manual-kbd">Ctrl</kbd>+<kbd className="manual-kbd">Y</kbd>).</td></tr>
                       <tr><th className="manual-th">④ TIME zoom</th><td className="manual-td">Horizontal (time-axis) zoom of the timeline.</td></tr>
                       <tr><th className="manual-th">⑤ AMP zoom</th><td className="manual-td">Waveform display height. A visual scale only — it does not change the audio level.</td></tr>
-                      <tr><th className="manual-th">⑥ TRACK SIZE</th><td className="manual-td">Track row height: <strong>S · M · L</strong>. Taller rows reveal more header controls. <strong>WAVE</strong> beside it picks the waveform view: <strong>PEAK</strong> (default) draws sample peaks, for checking clipping and headroom; <strong>POWER</strong> draws RMS level, for seeing dynamics and how hard a mix is compressed. Neither view stretches the waveform to fit, so levels stay comparable across tracks, and the red over-0 dBFS marks show in both.</td></tr>
-                      <tr><th className="manual-th">⑦ Timeline minimap</th><td className="manual-td">Shows which part of the song is in view; click or drag to jump.</td></tr>
-                      <tr><th className="manual-th">⑧ BPM indicator</th><td className="manual-td">Project BPM in front, playback BPM behind. Click to open the BPM panel (<strong>ch. 6</strong>).</td></tr>
-                      <tr><th className="manual-th">⑨ Vari BPM switch</th><td className="manual-td">Must be on for the playback BPM to actually change the speed (off by default).</td></tr>
-                      <tr><th className="manual-th">⑩ Key indicator</th><td className="manual-td">The detected/assigned original key and the transposed playback key. Click to open the Key panel (<strong>ch. 7</strong>).</td></tr>
-                      <tr><th className="manual-th">⑪ Vari Key switch</th><td className="manual-td">Must be on for the semitone offset to apply during playback (off by default).</td></tr>
-                      <tr><th className="manual-th">⑫ Mixer</th><td className="manual-td">Opens the mixer console in its own window (<kbd className="manual-kbd">F3</kbd>).</td></tr>
-                      <tr><th className="manual-th">⑬ Export</th><td className="manual-td">Opens the mixdown export dialog (<strong>ch. 12</strong>).</td></tr>
-                      <tr><th className="manual-th">⑭ Transport</th><td className="manual-td">Return to start · Stop · Play/Pause · <strong>Repeat</strong> · <strong>Metronome</strong> · <strong>Pre-roll</strong> · <strong>Punch</strong> · <strong>Record</strong> (<strong>ch. 4 &amp; 5</strong>).</td></tr>
-                      <tr><th className="manual-th">⑮ Time display</th><td className="manual-td">Current playhead position and total project length.</td></tr>
-                      <tr><th className="manual-th">⑯ Project name</th><td className="manual-td">Click to rename in place. The same name appears in the status bar at the bottom.</td></tr>
+                      <tr><th className="manual-th">⑥ TRACK SIZE</th><td className="manual-td">Track row height: <strong>S · M · L</strong>. Taller rows reveal more header controls.</td></tr>
+                      <tr><th className="manual-th">⑦ WAVE</th><td className="manual-td">Picks the waveform view: <strong>PEAK</strong> (default) draws sample peaks, for checking clipping and headroom; <strong>POWER</strong> draws RMS level, for seeing dynamics and how hard a mix is compressed. Neither view stretches the waveform to fit, so levels stay comparable across tracks, and the red over-0 dBFS marks show in both.</td></tr>
+                      <tr><th className="manual-th">⑧ Timeline minimap</th><td className="manual-td">Shows which part of the song is in view; click or drag to jump.</td></tr>
+                      <tr><th className="manual-th">⑨ BPM indicator</th><td className="manual-td">Project BPM in front, playback BPM behind. Click to open the BPM panel (<strong>ch. 6</strong>).</td></tr>
+                      <tr><th className="manual-th">⑩ Vari BPM switch</th><td className="manual-td">Must be on for the playback BPM to actually change the speed (off by default).</td></tr>
+                      <tr><th className="manual-th">⑪ Key indicator</th><td className="manual-td">The detected/assigned original key and the transposed playback key. Click to open the Key panel (<strong>ch. 7</strong>).</td></tr>
+                      <tr><th className="manual-th">⑫ Vari Key switch</th><td className="manual-td">Must be on for the semitone offset to apply during playback (off by default).</td></tr>
+                      <tr><th className="manual-th">⑬ Mixer</th><td className="manual-td">Opens the mixer console in its own window (<kbd className="manual-kbd">F3</kbd>).</td></tr>
+                      <tr><th className="manual-th">⑭ Export</th><td className="manual-td">Opens the mixdown export dialog (<strong>ch. 12</strong>).</td></tr>
+                      <tr><th className="manual-th">⑮ Transport</th><td className="manual-td">Return to start · Stop · Play/Pause · <strong>Repeat</strong> · <strong>Metronome</strong> · <strong>Pre-roll</strong> · <strong>Punch</strong> · <strong>Record</strong> (<strong>ch. 4 &amp; 5</strong>).</td></tr>
+                      <tr><th className="manual-th">⑯ Time display</th><td className="manual-td">Current playhead position and total project length.</td></tr>
+                      <tr><th className="manual-th">⑰ Project name</th><td className="manual-td">Click to rename in place. The same name appears in the status bar at the bottom.</td></tr>
                     </tbody>
                   </table>
 
@@ -622,6 +633,15 @@ function HelpDialog({ onClose, standalone = false }) {
                   <div className="manual-figure">
                     <img src="manual/screens-v2/01-09-track-size-l.png" alt="Track size L" className="manual-img" />
                     <div className="manual-figcaption">Track size <strong>L</strong> — automation curves and recording controls fully expanded.</div>
+                  </div>
+                  <p className="manual-p">The same song in the two <strong>WAVE</strong> views.</p>
+                  <div className="manual-figure">
+                    <img src="manual/screens-v2/01-11a-wave-peak.png" alt="WAVE PEAK view" className="manual-img" />
+                    <div className="manual-figcaption"><strong>PEAK</strong> — draws sample peaks. Where the signal goes over 0 dBFS (second track) it shows in red outside the red dotted lines, which makes clipping and headroom easy to check.</div>
+                  </div>
+                  <div className="manual-figure">
+                    <img src="manual/screens-v2/01-11b-wave-power.png" alt="WAVE POWER view" className="manual-img" />
+                    <div className="manual-figcaption"><strong>POWER</strong> — the RMS (average energy) of the same song. It shows how loud the music really gets and how hard it is compressed; the red over-0 dBFS marks still show.</div>
                   </div>
 
                   <h3 className="manual-h3">Collapsing the file-track group</h3>
@@ -1436,6 +1456,10 @@ function HelpDialog({ onClose, standalone = false }) {
                     <div className="manual-figcaption">파일 트랙을 두 개 선택하자 FILE TRACKS 머리글의 <strong>MERGE TRACKS…</strong> 버튼이 활성화된 모습입니다.</div>
                   </div>
                   <div className="manual-figure">
+                    <img src="manual/screens-v2/05-06c-track-header-menu.png" alt="트랙 머리글 우클릭 메뉴" className="manual-img" />
+                    <div className="manual-figcaption">선택한 트랙의 <strong>머리글을 우클릭</strong>한 모습입니다. 선택한 트랙 수(<strong>3 TRACKS SELECTED</strong>)와 함께 <strong>Merge Tracks...</strong> · Convert to Bounce Track · Delete 항목이 나옵니다. Convert to Bounce Track은 트랙을 <strong>하나만</strong> 골랐을 때 켜집니다.</div>
+                  </div>
+                  <div className="manual-figure">
                     <img src="manual/screens-v2/05-06b-merge-dialog.png" alt="Merge Tracks 대화창" className="manual-img" />
                     <div className="manual-figcaption">Merge Tracks 창입니다. 맨 위에 합쳐질 트랙 목록이 표시되고, 아래에서 이름·채널·원본 처리 방식을 정한 뒤 <strong>Create Bounce</strong>로 렌더링합니다.</div>
                   </div>
@@ -1565,6 +1589,10 @@ function HelpDialog({ onClose, standalone = false }) {
                   <div className="manual-figure">
                     <img src="manual/screens-v2/05-06a-merge-button.png" alt="MERGE TRACKS enabled with two tracks selected" className="manual-img" />
                     <div className="manual-figcaption">With two file tracks selected, the <strong>MERGE TRACKS…</strong> button in the FILE TRACKS header becomes active.</div>
+                  </div>
+                  <div className="manual-figure">
+                    <img src="manual/screens-v2/05-06c-track-header-menu.png" alt="Track header right-click menu" className="manual-img" />
+                    <div className="manual-figcaption"><strong>Right-clicking the header</strong> of a selected track. The menu shows how many tracks are selected (<strong>3 TRACKS SELECTED</strong>) with <strong>Merge Tracks...</strong>, Convert to Bounce Track and Delete. Convert to Bounce Track is available with <strong>one</strong> track selected.</div>
                   </div>
                   <div className="manual-figure">
                     <img src="manual/screens-v2/05-06b-merge-dialog.png" alt="Merge Tracks dialog" className="manual-img" />
@@ -2150,10 +2178,10 @@ function HelpDialog({ onClose, standalone = false }) {
                   </table>
 
                   <h3 className="manual-h3">세 창 사이 이동</h3>
-                  <p className="manual-p">세 고급 창은 모두 왼쪽 위에 <strong>창 전환 드롭다운</strong>을 공유합니다. 창을 닫지 않고도 <strong>Spatial Field → Ambience → Equalizer</strong> 사이를 바로 오갈 수 있습니다.</p>
+                  <p className="manual-p">세 고급 창은 모두 왼쪽 위에 <strong>창 전환 드롭다운</strong>을 공유합니다. 창을 닫지 않고도 <strong>Ambience → Auto Panning → Equalizer Setup</strong> 사이를 바로 오갈 수 있습니다.</p>
                   <div className="manual-figure">
                     <img src="manual/live-screens/35-advfx-nav-dropdown.png" alt="고급 창 전환 드롭다운" className="manual-img" />
-                    <div className="manual-figcaption">왼쪽 위 드롭다운으로 <strong>Spatial Field · Ambience · Equalizer</strong>를 바로 전환합니다.</div>
+                    <div className="manual-figcaption">왼쪽 위 드롭다운으로 <strong>Ambience · Auto Panning · Equalizer Setup</strong>를 바로 전환합니다.</div>
                   </div>
 
                   <h3 className="manual-h3">10.1 Ambience — 음향 공간(Sound Environment)</h3>
@@ -2199,7 +2227,7 @@ function HelpDialog({ onClose, standalone = false }) {
                   <h3 className="manual-h3">10.2 Auto Panning — 스테레오 배치(Spatial Field)</h3>
                   <p className="manual-p">Auto Panning은 각 악기(트랙)를 반원형 <strong>스테레오 무대</strong> 위에 배치하는 창입니다. 위쪽 무대에서 악기 노드를 드래그해 <strong>좌우(팬)와 앞뒤(거리)</strong> 위치를 정하고, 아래쪽 트랙별 노브로 값을 미세 조정합니다. 악기를 서로 다른 자리에 펼쳐 두면 겹침이 줄어 믹스가 더 또렷하고 입체적으로 들립니다. 리뉴얼된 Spatial Field 창의 우측에는 전체 믹스 볼륨을 조절할 수 있는 <strong>볼륨 슬라이더</strong>가 추가되었습니다. 게인을 과도하게 올려 사운드가 클리핑 임계값에 도달하면 슬라이더 배경이 붉은색으로 변하며 사운드 포화(Saturation) 경고가 표시됩니다.</p>
                   <div className="manual-figure">
-                    <img src="manual/live-screens/36-advanced-pan.png" alt="Advanced Pan(Spatial Field) 악기 배치 화면" className="manual-img" />
+                    <img src="manual/live-screens/36-advanced-pan.png" alt="Auto Panning(Spatial Field) 악기 배치 화면" className="manual-img" />
                     <div className="manual-figcaption">리뉴얼된 Spatial Field 화면입니다. 무대 위 각 악기 노드를 드래그해 좌우·원근 위치를 잡고, 하단 노브로 트랙별 팬을 조정하며 우측 볼륨 슬라이더로 마스터 출력을 제어합니다.</div>
                   </div>
                   <div className="manual-figure">
@@ -2243,10 +2271,10 @@ function HelpDialog({ onClose, standalone = false }) {
                   </table>
 
                   <h3 className="manual-h3">Switching Between the Windows</h3>
-                  <p className="manual-p">All three advanced windows share a <strong>window switcher dropdown</strong> at the top left. Jump between <strong>Spatial Field → Ambience → Equalizer</strong> without closing the window.</p>
+                  <p className="manual-p">All three advanced windows share a <strong>window switcher dropdown</strong> at the top left. Jump between <strong>Ambience → Auto Panning → Equalizer Setup</strong> without closing the window.</p>
                   <div className="manual-figure">
                     <img src="manual/live-screens/35-advfx-nav-dropdown.png" alt="Advanced window switcher dropdown" className="manual-img" />
-                    <div className="manual-figcaption">Use the top-left dropdown to switch instantly between <strong>Spatial Field · Ambience · Equalizer</strong>.</div>
+                    <div className="manual-figcaption">Use the top-left dropdown to switch instantly between <strong>Ambience · Auto Panning · Equalizer Setup</strong>.</div>
                   </div>
 
                   <h3 className="manual-h3">10.1 Ambience — Sound Environment</h3>
@@ -2292,7 +2320,7 @@ function HelpDialog({ onClose, standalone = false }) {
                   <h3 className="manual-h3">10.2 Auto Panning — Spatial Field</h3>
                   <p className="manual-p">Auto Panning places each instrument (track) on a fan-shaped <strong>stereo stage</strong>. Drag the instrument nodes to set their <strong>left/right (pan) and front/back (distance)</strong>, and fine-tune with the per-track knobs below. Spreading instruments apart reduces overlap, making the mix clearer and more three-dimensional. In the renewed Spatial Field window, a <strong>master volume slider</strong> has been added to the right side. If you increase the gain excessively so that the signal level reaches clipping threshold, the level indicator turns red to warn about sound saturation.</p>
                   <div className="manual-figure">
-                    <img src="manual/live-screens/36-advanced-pan.png" alt="Advanced Pan (Spatial Field) instrument placement" className="manual-img" />
+                    <img src="manual/live-screens/36-advanced-pan.png" alt="Auto Panning (Spatial Field) instrument placement" className="manual-img" />
                     <div className="manual-figcaption">The renewed Spatial Field window. Drag each instrument node on the stage to set left/right and near/far, adjust per-track pan, and control overall master volume via the slider on the right.</div>
                   </div>
                   <div className="manual-figure">
@@ -3153,22 +3181,25 @@ function HelpDialog({ onClose, standalone = false }) {
 }
 
 const RELEASE_NOTES = {
-  range: "v2.12.2 - v2.13.3",
-  date: "2026-12-03",
+  range: "v2.13.4 - v2.13.7",
+  date: "2026-12-04",
   features: [
-    "Track header right-click menu: right-click a track header for Merge Tracks, Convert to Bounce Track and Delete. With several tracks selected the menu acts on all of them, and deleting them is a single Undo.",
-    "Help \u25b8 Licenses shows the app's license (GNU AGPLv3), the open-source components it includes, and links to the full license and the source code.",
-    "Help \u25b8 About: click the email address to open a new email to us in your mail app.",
+    "WAVE [PEAK | POWER] in the toolbar picks the waveform view: PEAK draws sample peaks (for clipping and headroom), POWER draws RMS level (for dynamics and how hard a mix is compressed). Your choice is remembered.",
   ],
   improvements: [
-    "Merge Tracks is now lossless. The bounce is a plain sum of the selected tracks, taken before Output FX and saved as 32-bit float, so it no longer clips at 0 dBFS. Output FX and the limiter are applied when you play or export.",
-    "Imported tracks keep their original sample rate while you work \u2014 a 48 kHz stem stays 48 kHz, and a merge of 48 kHz stems is 48 kHz. Export converts to the rate you choose.",
-    "Waveforms that go above 0 dBFS are drawn in full, with a red dotted line at 0 dBFS and red tips where they go over.",
+    "MP3, M4A and other compressed files keep everything above 0 dBFS when they load, instead of being cut at 0 dBFS — so the red over-0 dBFS marks show, and turning a track down brings the peaks back intact.",
+    "Waveforms are drawn as solid shapes with a lighter outline, so a loud, mastered song no longer looks clipped.",
+    "Split (C) and Join (J) now work only on Audio In and Bounce tracks, like every other clip edit. To edit a file track's clips, use Convert to Bounce Track first.",
+    "With Repeat on, Return to start (button, menu or the 0 key) goes to the start of the repeat range, and the ← → , . keys stay inside the range.",
+    "The Mixer window opens wide enough for all channels, up to the width of your screen; beyond that the channels scroll.",
+    "The Advanced Effects windows now use the same names and order as the Advanced Effects menu: Ambience, Auto Panning, Equalizer Setup.",
   ],
   fixes: [
-    "Fixed Merge Tracks clipping the result, applying Output FX twice, and moving the bounce 50 ms early when the song started with silence.",
-    "Fixed AIFF files failing to load, and tiny level differences in WAV files between editing and playback.",
-    "Fixed right-clicking a track header dropping a multi-track selection.",
+    "Fixed exported files starting 8 ms late and losing the last 8 ms of the song.",
+    "Fixed Merge Tracks and Convert to Bounce Track: a track with the vocal Comp on came out 6 ms late, quieter for its first moments, and missing its first 6 ms; an HPF or EQ that was turned off still changed the sound slightly.",
+    "Fixed Merge Tracks fading out the audio around clip edges, and a short dropout where a song split across two tracks meets — in playback and in Merge.",
+    "Fixed the playbar freezing after Return to start was pressed with Repeat on.",
+    "Fixed the Mixer window cutting off the last channel with many tracks (for example 12), also after resetting the Mixer window in Settings.",
   ],
 };
 

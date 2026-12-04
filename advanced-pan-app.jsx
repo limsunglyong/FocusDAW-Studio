@@ -856,12 +856,12 @@ function AdvancedPanApp() {
             {/* Left: module label + view switcher */}
             <span className="aef-brand">
               <svg className="aef-brand-icon" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-fx" /></svg>
-              <span className="aef-toolbar-label">SPATIAL FIELD</span>
+              <span className="aef-toolbar-label">AUTO PANNING</span>
             </span>
             <AdvancedViewMenu current="pan" />
 
             {/* Center: window title (centered relative to titlebar) */}
-            <div className="title-c" style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)", flex: "none" }}>FocusDAW Studio <b>Advanced Pan</b></div>
+            <div className="title-c" style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)", flex: "none" }}>FocusDAW Studio <b>Auto Panning</b></div>
 
             {/* Right: selected track line + reset, just left of window controls */}
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginLeft: "auto", minWidth: 0 }}>

@@ -401,10 +401,10 @@ function AdvancedEqApp() {
                   <circle cx="6" cy="9" r="2.3" /><circle cx="12" cy="14.5" r="2.3" /><circle cx="18" cy="8" r="2.3" />
                 </g>
               </svg>
-              <span className="aef-toolbar-label">EQUALIZER</span>
+              <span className="aef-toolbar-label">EQUALIZER SETUP</span>
             </span>
             <AdvancedViewMenu current="eq" />
-            <div className="title-c" style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)", flex: "none" }}>FocusDAW Studio <b>Equalizer</b></div>
+            <div className="title-c" style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)", flex: "none" }}>FocusDAW Studio <b>Equalizer Setup</b></div>
             <div style={{ marginLeft: "auto" }} />
             <WindowControlsAef />
           </div>

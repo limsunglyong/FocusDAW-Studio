@@ -1,18 +1,21 @@
-## What's New in v2.13.3
+## What's New in v2.13.7
 
 ### New Features
-- Right-click a track header for Merge Tracks, Convert to Bounce Track and Delete — works on all selected tracks
-- Help ▸ Licenses shows the app's license (GNU AGPLv3) and the open-source components it includes
-- Help ▸ About: click the email address to write to us
+- WAVE [PEAK | POWER] in the toolbar: PEAK shows sample peaks, POWER shows RMS level — your choice is remembered
 
 ### Improvements
-- Merge Tracks is now lossless: the bounce is a plain 32-bit float sum before Output FX, so it no longer clips at 0 dBFS
-- Imported tracks keep their original sample rate while you work (a 48 kHz stem stays 48 kHz); Export converts to the rate you choose
-- Waveforms that go above 0 dBFS are drawn in full, with a red line at 0 dBFS and red tips where they go over
+- MP3, M4A and other compressed files keep everything above 0 dBFS when they load, instead of being cut at 0 dBFS
+- Waveforms are drawn as solid shapes with a lighter outline, so a loud, mastered song no longer looks clipped
+- Split (C) and Join (J) now work only on Audio In and Bounce tracks — use Convert to Bounce Track to edit a file track's clips
+- With Repeat on, Return to start goes to the start of the repeat range, and the ← → , . keys stay inside the range
+- The Mixer window opens wide enough for all channels, up to the width of your screen
+- The Advanced Effects windows use the same names and order as the menu: Ambience, Auto Panning, Equalizer Setup
 
 ### Fixes
-- Merged tracks being clipped, having Output FX applied twice, and starting 50 ms early when the song began with silence
-- AIFF files failing to load, and tiny level differences in WAV files between editing and playback
-- Selecting several tracks and right-clicking a header no longer drops the selection
+- Exported files starting 8 ms late and losing the last 8 ms of the song
+- Merge Tracks / Convert to Bounce Track: a track with the vocal Comp on came out 6 ms late and quieter for its first moments; an HPF or EQ that was off still changed the sound slightly
+- Merge Tracks fading out audio around clip edges, and a short dropout where a song split across two tracks meets (playback and Merge)
+- The playbar freezing after Return to start with Repeat on
+- The Mixer window cutting off the last channel with many tracks
 
 FocusDAW Studio is free and open source under the GNU AGPLv3.
