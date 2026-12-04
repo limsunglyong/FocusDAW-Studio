@@ -1379,7 +1379,22 @@ function preferredMixerWidth(trackInfo) {
     : 0;
   const fileCount = Math.max(0, count - audioInCount);
   const contentWidth = fileCount * channelW + audioInCount * audioInChannelW + masterW + 2;
-  return Math.max(600, Math.min(1440, contentWidth));
+  // v2.13.7 — the cap was a fixed 1440 px (= the main window's default width, v0.15.0),
+  // so 12 file channels (12 × 92 + 400 + 2 = 1506 px) opened with the last strip cut off,
+  // also right after Settings ▸ reset. Cap at the work-area width of the display the main
+  // window is on instead; past that the channel row scrolls (mixer-app.jsx overflowX).
+  return Math.max(600, Math.min(mixerMaxWidth(), contentWidth));
+}
+
+function mixerMaxWidth() {
+  try {
+    const d = mainWindow && !mainWindow.isDestroyed()
+      ? screen.getDisplayMatching(mainWindow.getBounds())
+      : screen.getPrimaryDisplay();
+    return Math.max(600, d.workArea.width);
+  } catch (e) {
+    return 1440;
+  }
 }
 
 // Keep restored bounds inside a connected display's work area, so the mixer
@@ -1412,9 +1427,18 @@ ipcMain.handle('open-mixer', async (_, tracksCount) => {
   const isMac = process.platform === 'darwin';
   requestedWidth = mixerWinBounds ? mixerWinBounds.width : preferredMixerWidth(tracksCount);
   requestedHeight = mixerWinBounds ? mixerWinBounds.height : MIXER_HEIGHT;
-  const bounds = mixerWinBounds
+  let bounds = mixerWinBounds
     ? clampMixerBounds(mixerWinBounds)
     : null;
+  if (!bounds && mainWindow && !mainWindow.isDestroyed()) {
+    // v2.13.7 — first open / after reset: centre on the main window's display, so a
+    // mixer as wide as that display's work area lands fully on it.
+    try {
+      const wa = screen.getDisplayMatching(mainWindow.getBounds()).workArea;
+      const w = Math.min(requestedWidth, wa.width), h = Math.min(requestedHeight, wa.height);
+      bounds = { x: wa.x + Math.round((wa.width - w) / 2), y: wa.y + Math.round((wa.height - h) / 2), width: w, height: h };
+    } catch (e) { bounds = null; }
+  }
 
   isMixerFullyLoaded = false;
 

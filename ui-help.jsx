@@ -1345,7 +1345,7 @@ function HelpDialog({ onClose, standalone = false }) {
                   <p className="manual-p">상단 가운데의 버튼들로 재생과 녹음을 조작합니다. 오른쪽의 시간 표시는 <strong>현재 재생 위치 / 전체 길이</strong>입니다.</p>
                   <table className="manual-table">
                     <tbody>
-                      <tr><th className="manual-th">처음으로</th><td className="manual-td">재생 위치를 0초로 되돌립니다(<kbd className="manual-kbd">0</kbd>).</td></tr>
+                      <tr><th className="manual-th">처음으로</th><td className="manual-td">재생 위치를 0초로 되돌립니다. <strong>Repeat</strong>가 켜져 있고 구간이 있으면 <strong>반복 구간의 시작</strong>으로 갑니다(<kbd className="manual-kbd">0</kbd>).</td></tr>
                       <tr><th className="manual-th">정지</th><td className="manual-td">재생(및 녹음)을 멈춥니다.</td></tr>
                       <tr><th className="manual-th">재생 / 일시정지</th><td className="manual-td">재생과 일시정지를 전환합니다(<kbd className="manual-kbd">Space</kbd>).</td></tr>
                       <tr><th className="manual-th">Repeat</th><td className="manual-td">구간 반복을 켭니다. 구간은 아래 <strong>OUTPUT FX 눈금 레인을 드래그</strong>해 만듭니다. 녹음과 함께 쓰면 테이크가 쌓입니다(<strong>4장</strong>).</td></tr>
@@ -1476,7 +1476,7 @@ function HelpDialog({ onClose, standalone = false }) {
                   <p className="manual-p">The buttons at the top center drive playback and recording. The time readout on their right is <strong>current position / total length</strong>.</p>
                   <table className="manual-table">
                     <tbody>
-                      <tr><th className="manual-th">Return to start</th><td className="manual-td">Moves the playhead back to 0 (<kbd className="manual-kbd">0</kbd>).</td></tr>
+                      <tr><th className="manual-th">Return to start</th><td className="manual-td">Moves the playhead back to 0 — or to the <strong>start of the repeat range</strong> while <strong>Repeat</strong> is on (<kbd className="manual-kbd">0</kbd>).</td></tr>
                       <tr><th className="manual-th">Stop</th><td className="manual-td">Stops playback (and recording).</td></tr>
                       <tr><th className="manual-th">Play / Pause</th><td className="manual-td">Toggles playback (<kbd className="manual-kbd">Space</kbd>).</td></tr>
                       <tr><th className="manual-th">Repeat</th><td className="manual-td">Loops a region, which you drag on the <strong>OUTPUT FX ruler lane</strong>. Combined with Record it stacks takes (<strong>ch. 4</strong>).</td></tr>
@@ -2940,6 +2940,7 @@ function HelpDialog({ onClose, standalone = false }) {
                       <tr><th className="manual-th"><kbd className="manual-kbd">.</kbd> 또는 <kbd className="manual-kbd">&gt;</kbd></th><td className="manual-td">Play bar를 1초 앞으로 이동</td></tr>
                       <tr><th className="manual-th"><kbd className="manual-kbd">←</kbd></th><td className="manual-td">Play bar를 1초 뒤로 이동</td></tr>
                       <tr><th className="manual-th"><kbd className="manual-kbd">→</kbd></th><td className="manual-td">Play bar를 1초 앞으로 이동</td></tr>
+                      <tr><th className="manual-th">Repeat 중</th><td className="manual-td">위 1초 이동은 <strong>반복 구간을 넘어가지 않습니다</strong>(구간의 시작 · 끝에서 멈춤).</td></tr>
                       <tr><th className="manual-th"><kbd className="manual-kbd">Ctrl</kbd> + <kbd className="manual-kbd">S</kbd></th><td className="manual-td">프로젝트 저장</td></tr>
                       <tr><th className="manual-th"><kbd className="manual-kbd">Ctrl</kbd> + <kbd className="manual-kbd">O</kbd></th><td className="manual-td">프로젝트 열기</td></tr>
                       <tr><th className="manual-th"><kbd className="manual-kbd">Ctrl</kbd> + <kbd className="manual-kbd">Z</kbd></th><td className="manual-td">실행 취소</td></tr>
@@ -3002,6 +3003,7 @@ function HelpDialog({ onClose, standalone = false }) {
                       <tr><th className="manual-th"><kbd className="manual-kbd">.</kbd> or <kbd className="manual-kbd">&gt;</kbd></th><td className="manual-td">Move the play bar forward by 1 second</td></tr>
                       <tr><th className="manual-th"><kbd className="manual-kbd">←</kbd></th><td className="manual-td">Move the play bar backward by 1 second</td></tr>
                       <tr><th className="manual-th"><kbd className="manual-kbd">→</kbd></th><td className="manual-td">Move the play bar forward by 1 second</td></tr>
+                      <tr><th className="manual-th">While Repeat is on</th><td className="manual-td">The 1-second moves above <strong>stay inside the repeat range</strong> (they stop at its start and end).</td></tr>
                       <tr><th className="manual-th"><kbd className="manual-kbd">Ctrl</kbd> + <kbd className="manual-kbd">S</kbd></th><td className="manual-td">Save Project</td></tr>
                       <tr><th className="manual-th"><kbd className="manual-kbd">Ctrl</kbd> + <kbd className="manual-kbd">O</kbd></th><td className="manual-td">Open Project</td></tr>
                       <tr><th className="manual-th"><kbd className="manual-kbd">Ctrl</kbd> + <kbd className="manual-kbd">Z</kbd></th><td className="manual-td">Undo</td></tr>

@@ -3673,7 +3673,12 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
         const base = chain ? seekNudgeRef.current.target : DAW.getPlayhead();
         const EPS = 1e-6;
         const stepped = back ? Math.ceil(base - EPS) - 1 : Math.floor(base + EPS) + 1;
-        const next = Math.max(0, Math.min(stepped, DAW.duration || Infinity));
+        let next = Math.max(0, Math.min(stepped, DAW.duration || Infinity));
+        // v2.13.7 — with Repeat on, stay inside the repeat range (사용자 요청 2026-12-04):
+        // a step outside it left the playbar frozen at the range edge (getPlayhead clamps
+        // the display into the range) — same fault as Return to start.
+        const rr = DAW.repeatPlayEnabled && DAW.loopRange && DAW.loopRange.end > DAW.loopRange.start ? DAW.loopRange : null;
+        if (rr) next = Math.max(rr.start, Math.min(next, rr.end));
         seekNudgeRef.current = { at: now, target: next };
         DAW.seek(next);
         force((n) => n + 1);
@@ -4293,7 +4298,15 @@ function Studio({ projectName, projectNameRef, projectPath, startupReady, regist
   const transportRecordToggle = () => { if (isCountingIn()) return cancelCountIn(); if (isRecordingActive()) return doStopRecording(); beginRecordFlow(); };
   const transportStop = () => { if (isCountingIn()) return cancelCountIn(); if (isRecordingActive()) return doStopRecording(); DAW.stop(); force((n) => n + 1); };
   const transportPlayPause = () => { if (isCountingIn()) return cancelCountIn(); if (isRecordingActive()) return; DAW.isPlaying ? DAW.pause() : DAW.play(); force((n) => n + 1); };
-  const transportToStart = () => { if (isCountingIn() || isRecordingActive()) return; DAW.seek(0); force((n) => n + 1); };
+  // v2.13.7 — with Repeat on, "start" is the repeat range's start (사용자 요청 2026-12-04).
+  // Seeking to 0 left the transport outside the range while getPlayhead() clamps the
+  // display into it, so the playbar sat frozen at the range start until 0 caught up.
+  const transportToStart = () => {
+    if (isCountingIn() || isRecordingActive()) return;
+    const r = DAW.repeatPlayEnabled && DAW.loopRange && DAW.loopRange.end > DAW.loopRange.start ? DAW.loopRange : null;
+    DAW.seek(r ? r.start : 0);
+    force((n) => n + 1);
+  };
   transportRef.current = { transportRecordToggle, transportStop, transportPlayPause, transportToStart, isRecordingActive, isCountingIn, transportSeek: (t) => guardedUserSeek(t) };
   // Mouse seeks (ruler / track lanes / output track) are ignored while recording
   // or counting in, matching the keyboard seek keys — the playhead must not jump

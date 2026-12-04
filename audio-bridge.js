@@ -548,8 +548,8 @@
     // playhead is "jailed" inside the loop range: a click that lands OUTSIDE the range is
     // ignored so the section keeps looping instead of the end-wrap yanking it to the start
     // (past-end click) or playback escaping the loop (before-start click). Clicks inside
-    // the range seek normally. Deliberate transport nav (Return-to-start, arrow nudge)
-    // keeps using seek() directly and is not restricted.
+    // the range seek normally. Return-to-start and the 1 s nudge keys use seek() directly
+    // but clamp to the range themselves while Repeat is on (v2.13.7, app.jsx).
     userSeek(t) {
       if (LocalDAW.repeatPlayEnabled && LocalDAW.loopRange &&
           (t < LocalDAW.loopRange.start || t > LocalDAW.loopRange.end)) {
