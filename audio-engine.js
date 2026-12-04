@@ -6629,7 +6629,27 @@
         return this._renderCacheBuffer;
       }
       const len = Math.ceil(renderDuration * sr);
-      const off = new OfflineAudioContext(2, len, sr);
+      // v2.13.4 — measured only if some vocal strip will actually insert a compressor.
+      const compTracks = tracksForRender.filter((t) => t && (t.kind === "audioIn" || t.kind === "bounce")
+        && (() => { const v = normalizeVocalFx(t.params && t.params.vocalFx); return v.enabled && v.comp.on; })());
+      const needsComp = compTracks.length > 0;
+      const compLat = needsComp ? await compressorLatencySamples(sr) : 0;
+      // v2.13.5 — silent PRE-ROLL when a compressor is in the graph. A freshly created
+      // Chromium DynamicsCompressorNode starts at ~0.35 gain and recovers over its Release
+      // time — at ratio 1 too (measured: Release 120 ms → 0.37 / 0.55 / 0.86 / 1.00 at
+      // 0 / 20 / 60 / 120 ms). A Comp track with sound from the first sample came out
+      // ducked for ~Release (T-2.13.5-3, 2026-12-04). Feeding silence first settles it
+      // (measured: 1 × Release is already at steady state; we use 2×, min 50 ms). The
+      // whole timeline is rendered preSec later and the head is cut off below. This also
+      // leaves room to start a Comp track compLat EARLY, so its first 6 ms are no longer
+      // lost (v2.13.4 limitation). Without a compressor preN = 0: renders are unchanged.
+      const maxRelSec = compTracks.reduce((m, t) => {
+        const v = normalizeVocalFx(t.params && t.params.vocalFx);
+        return Math.max(m, Math.min(1, Math.max(0, (Number(v.comp.release) || 0) / 1000)));
+      }, 0);
+      const preN = needsComp ? Math.ceil((Math.max(0.05, 2 * maxRelSec) * sr)) + compLat : 0;
+      const preSec = preN / sr;
+      const off = new OfflineAudioContext(2, len + preN, sr);
       // rebuild graph in offline ctx
       const conv = off.createConvolver(); conv.buffer = makeIR(off, 2.4, 2.6);
       const mBus = off.createGain();
@@ -6759,9 +6779,10 @@
       // fade automation
       const fi = Math.min(this.master.fadeIn / graphRate, renderDuration / 2);
       const fo = Math.min(this.master.fadeOut / graphRate, renderDuration / 2);
+      // (v2.13.5: timeline time t is context time preSec + t — preSec is 0 without a compressor)
       fade.gain.setValueAtTime(fi > 0 ? 0 : 1, 0);
-      if (fi > 0) fade.gain.linearRampToValueAtTime(1, fi);
-      if (fo > 0) { fade.gain.setValueAtTime(1, renderDuration - fo); fade.gain.linearRampToValueAtTime(0, renderDuration); }
+      if (fi > 0) { fade.gain.setValueAtTime(0, preSec); fade.gain.linearRampToValueAtTime(1, preSec + fi); }
+      if (fo > 0) { fade.gain.setValueAtTime(1, preSec + renderDuration - fo); fade.gain.linearRampToValueAtTime(0, preSec + renderDuration); }
 
       const anySolo = options.respectSolo === false ? false : this._anySolo();
       // Pitch-shift (Vari Key) for the offline render. Baked into the source buffer so
@@ -6771,10 +6792,6 @@
       // applyKey:false (Merge Tracks → timeline bounce, v1.46.0) renders at the ORIGINAL
       // pitch, mirroring applyTempo:false above. Export leaves it unset → Vari Key applies.
       const exportSemis = options.applyKey === false ? 0 : this._exportKeyShiftSemis();
-      // v2.13.4 — measured only if some vocal strip will actually insert a compressor.
-      const needsComp = tracksForRender.some((t) => t && (t.kind === "audioIn" || t.kind === "bounce")
-        && (() => { const v = normalizeVocalFx(t.params && t.params.vocalFx); return v.enabled && v.comp.on; })());
-      const compLat = needsComp ? await compressorLatencySamples(sr) : 0;
       tracksForRender.forEach((t) => {
         if (!t || !t.buffer || t.needsAudio) return;
         const p = t.params;
@@ -6862,13 +6879,13 @@
           const curve = (rHasGaps || rHasOverrides)
             ? this._buildCompositeCurve(t, 512)
             : buildAutoCurve(t, 512);
-          ag.gain.setValueCurveAtTime(curve, 0, renderDuration);
+          ag.gain.setValueCurveAtTime(curve, preSec, renderDuration);
         }
-        // v2.13.4 — cancel the compressor's look-ahead: begin reading the buffer srcLeadSec
-        // (context time) in, which is srcLeadSec × rate of buffer time at playbackRate rate.
-        // The skipped head is the first 6 ms of the timeline; the output then lines up with
-        // the other tracks and with the automation curve (applied after the insert).
-        src.start(0, srcLeadSec * rate);
+        // v2.13.4 — cancel the compressor's look-ahead. v2.13.5: start the source srcLeadSec
+        // EARLY (inside the pre-roll, preSec ≥ compLat) from buffer position 0, instead of
+        // skipping its first 6 ms. The output then lines up with the other tracks and with
+        // the automation curve (applied after the insert), and nothing is lost.
+        src.start(preSec - srcLeadSec, 0);
       });
       let rendered;
       if (onProgress) {
@@ -6883,6 +6900,13 @@
       // target render length: shift left by `ts` and zero-fill the tail. Shortening
       // the buffer even by 1 frame makes duration e.g. 4.999979s, which Windows
       // Explorer floors to "4s" for a nominally 5s file.
+      // v2.13.5 — drop the compressor pre-roll first (exact length len, as before).
+      if (preN > 0) {
+        const cut = off.createBuffer(rendered.numberOfChannels, len, sr);
+        for (let c = 0; c < rendered.numberOfChannels; c++)
+          cut.getChannelData(c).set(rendered.getChannelData(c).subarray(preN, preN + len));
+        rendered = cut;
+      }
       let ts = 0;
       const c0 = rendered.getChannelData(0);
       const c1 = rendered.numberOfChannels > 1 ? rendered.getChannelData(1) : c0;
